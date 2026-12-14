@@ -71,7 +71,6 @@ class SdlcService:
         workflow_engine: WorkflowEngine,
         audits: AuditRepository,
         default_workflow_id: UUID | None = None,
-        unit_of_work: UnitOfWork | None = None,
     ) -> None:
         self.projects = projects
         self.sprints = sprints
@@ -87,7 +86,8 @@ class SdlcService:
         self.audits = audits
         self.default_workflow_id = default_workflow_id
         self.experience_engine = ExperienceEngine(experiences)
-        self.unit_of_work: UnitOfWork = unit_of_work or NullUnitOfWork()
+        # NullUnitOfWork por defecto; el contenedor inyecta la unidad real tras construirlo.
+        self.unit_of_work: UnitOfWork = NullUnitOfWork()
 
     def create_project(self, name: str, description: str | None = None) -> Project:
         project = Project(

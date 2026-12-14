@@ -52,6 +52,9 @@ def tool_errors(function: ToolFunction) -> ToolFunction:
     return wrapper
 
 
+_MUST_BE_OBJECT = "debe ser un objeto"
+_MUST_BE_UUID = "debe ser un UUID valido"
+
 # Motivos en espanol por tipo de error de Pydantic. Solo se usan datos del esquema
 # (limites), nunca el valor recibido, para no devolver datos del cliente.
 _REASONS: dict[str, str] = {
@@ -61,14 +64,14 @@ _REASONS: dict[str, str] = {
     "float_type": "debe ser un numero",
     "bool_type": "debe ser booleano",
     "list_type": "debe ser una lista",
-    "dict_type": "debe ser un objeto",
-    "model_type": "debe ser un objeto",
-    "model_attributes_type": "debe ser un objeto",
+    "dict_type": _MUST_BE_OBJECT,
+    "model_type": _MUST_BE_OBJECT,
+    "model_attributes_type": _MUST_BE_OBJECT,
     "string_pattern_mismatch": "formato no permitido",
     "datetime_type": "debe ser una fecha ISO",
     "datetime_parsing": "debe ser una fecha ISO",
-    "uuid_type": "debe ser un UUID valido",
-    "uuid_parsing": "debe ser un UUID valido",
+    "uuid_type": _MUST_BE_UUID,
+    "uuid_parsing": _MUST_BE_UUID,
     "enum": "valor no permitido",
     "literal_error": "valor no permitido",
 }
@@ -101,7 +104,7 @@ def _reason(error: ErrorDetails) -> str:
         # Mensaje del propio validador (p. ej. parse_uuid); no incluye el valor recibido.
         detail = str(error.get("ctx", {}).get("error", "")).strip()
         if "UUID" in detail:
-            return "debe ser un UUID valido"
+            return _MUST_BE_UUID
         return detail or "valor invalido"
     if kind in _LIMITS:
         key, template = _LIMITS[kind]

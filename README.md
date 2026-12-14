@@ -176,7 +176,9 @@ Consulta [docs/docker.md](docs/docker.md) para persistencia y migraciones.
 Elija **una** de estas modalidades y configure el cliente que utilice. No
 configure simultáneamente el proceso nativo y Docker para el mismo cliente.
 
-### Configuración nativa
+### Configuración nativa: modo desarrollo (desde un clon local)
+
+La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
 
 Use esta configuración cuando `uv` y el repositorio estén disponibles en la
 computadora donde corre el cliente:
@@ -185,16 +187,34 @@ computadora donde corre el cliente:
 {
   "mcpServers": {
     "sdlc-manager": {
-      "command": "uv",
-      "args": ["run", "--frozen", "sdlc-manager"],
+      "command": "/ruta/absoluta/a/uv",
+      "args": [
+        "run",
+        "--directory",
+        "/ruta/absoluta/a/SDLC-Manager",
+        "--frozen",
+        "sdlc-manager"
+      ],
       "disabled": false
     }
   }
 }
 ```
 
+- Reemplace los placeholders por rutas absolutas: `/ruta/absoluta/a/uv` es la
+  salida de `which uv` (por ejemplo `/home/USUARIO/.local/bin/uv`) y
+  `/ruta/absoluta/a/SDLC-Manager` es la raíz del repositorio clonado.
+- `--directory` es necesario porque el cliente no lanza el proceso desde la
+  raíz del repositorio. Sin él, `uv` no encuentra el proyecto y la base SQLite
+  (`./data/sdlc_manager.db`) se resuelve en otro directorio.
+- La ruta absoluta de `uv` evita depender del `PATH`: las aplicaciones de
+  escritorio no siempre incluyen `~/.local/bin`.
+- Si el archivo ya tiene un `mcpServers`, agregue solo la entrada
+  `"sdlc-manager": { ... }`; no pegue el bloque completo dentro de él.
+
 El ejemplo completo está en
 [integrations/kiro/mcp.native.example.json](integrations/kiro/mcp.native.example.json).
+Para Kiro Crew, vea [Kiro Crew](integrations/kiro/README.md#kiro-crew).
 
 ### Configuración Docker
 

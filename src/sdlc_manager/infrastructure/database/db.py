@@ -63,8 +63,15 @@ def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
     if ambient is not None:
         # Dentro de una unidad de trabajo: flush para que las lecturas siguientes vean
         # lo escrito (autoflush=False); confirmar o revertir es tarea de la unidad.
-        yield ambient
-        ambient.flush()
+        completed = False
+        try:
+            yield ambient
+            completed = True
+        finally:
+            # Solo si el bloque termino bien: si fallo, la unidad de trabajo revierte.
+            # En `finally` para que no dependa de como se reanude el generador.
+            if completed:
+                ambient.flush()
         return
     session = factory()
     try:

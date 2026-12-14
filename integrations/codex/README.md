@@ -51,11 +51,17 @@ uv run sdlc-manager integrations uninstall codex \
 
 ## Instalación MCP manual
 
+### Modo desarrollo (desde un clon local)
+
+La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+
 La configuración de ejemplo está en `mcp.config.example.toml`. Si se requiere
-registrar el servidor fuera de un proyecto administrado por el instalador:
+registrar el servidor fuera de un proyecto administrado por el instalador
+(reemplace `/ruta/absoluta/a/uv` por la salida de `which uv` y
+`/ruta/absoluta/a/SDLC-Manager` por la raíz del repositorio):
 
 ```bash
-codex mcp add sdlc-manager -- uv --project /ruta/al/SDLC-Manager run --frozen sdlc-manager
+codex mcp add sdlc-manager -- /ruta/absoluta/a/uv run --directory /ruta/absoluta/a/SDLC-Manager --frozen sdlc-manager
 ```
 
 Antes de `install`, se debe revisar el JSON devuelto por `plan`. Codex puede

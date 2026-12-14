@@ -10,11 +10,18 @@
 
 ## Instalación MCP
 
+### Modo desarrollo (desde un clon local)
+
+La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+
 Revisar `.mcp.json.example` y combinarlo con el `.mcp.json` del proyecto sin
-sobrescribir entradas existentes. La instalación interactiva equivalente es:
+sobrescribir entradas existentes; si ya existe `mcpServers`, agregue solo la
+entrada `"sdlc-manager"`. Reemplace `/ruta/absoluta/a/uv` por la salida de
+`which uv` y `/ruta/absoluta/a/SDLC-Manager` por la raíz del repositorio. La
+instalación interactiva equivalente es:
 
 ```bash
-claude mcp add sdlc-manager -- uv run --frozen sdlc-manager
+claude mcp add sdlc-manager -- /ruta/absoluta/a/uv run --directory /ruta/absoluta/a/SDLC-Manager --frozen sdlc-manager
 ```
 
 La instalación aditiva del proyecto puede realizarse con:
