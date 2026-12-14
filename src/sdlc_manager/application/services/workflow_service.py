@@ -9,14 +9,21 @@ from ...domain.enums import ReviewStatus, WorkflowStatus
 from ...domain.errors import ErrorCode, SdlcError
 from ...domain.models import SdlcException, SdlcGate, SdlcStage, SdlcWorkflow
 from ...domain.ports.repositories import ProjectRepository, WorkflowRepository
+from ...domain.ports.unit_of_work import NullUnitOfWork, UnitOfWork
 
 _INVALID_VALIDITY = "La vigencia de una excepcion debe ser una fecha ISO"
 
 
 class WorkflowService:
-    def __init__(self, workflows: WorkflowRepository, projects: ProjectRepository) -> None:
+    def __init__(
+        self,
+        workflows: WorkflowRepository,
+        projects: ProjectRepository,
+        unit_of_work: UnitOfWork | None = None,
+    ) -> None:
         self.workflows = workflows
         self.projects = projects
+        self.unit_of_work: UnitOfWork = unit_of_work or NullUnitOfWork()
 
     def get_for_project(self, project_id: UUID) -> dict[str, object]:
         project = self.projects.get(project_id)
@@ -95,78 +102,104 @@ class WorkflowService:
         stages: list[dict[str, Any]],
         exceptions: list[dict[str, Any]] | None = None,
     ) -> dict[str, object]:
-        project = self.projects.get(project_id)
-        if project is None:
-            raise SdlcError(ErrorCode.PROJECT_NOT_FOUND, "Proyecto no encontrado")
-        if project.workflow_id is None:
-            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "El proyecto no tiene workflow asignado")
-        source = self.workflows.get(project.workflow_id)
-        if source is None:
-            raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "Workflow de origen no encontrado")
-        workflow = self.workflows.save_workflow(
-            SdlcWorkflow(
-                id=uuid4(),
-                code=f"{source.code}-{project_id.hex[:8]}",
-                name=name,
-                version=version,
-                status=WorkflowStatus.DRAFT,
-                source=f"derived:{source.id}",
-            )
-        )
-        for position, data in enumerate(stages, start=1):
-            stage = self.workflows.save_stage(
-                SdlcStage(
-                    id=uuid4(),
-                    workflow_id=workflow.id,
-                    code=str(data["code"]),
-                    name=str(data["name"]),
-                    description=str(data.get("description", "")),
-                    order=int(data.get("order", position)),
-                    required=bool(data.get("required", True)),
-                )
-            )
-            for gate_data in data.get("gates", []):
-                if not isinstance(gate_data, dict):
-                    raise SdlcError(
-                        ErrorCode.INVALID_ARGUMENT, "Cada gate personalizado debe ser un objeto"
-                    )
-                self.workflows.save_gate(
-                    SdlcGate(
-                        id=uuid4(),
-                        stage_id=stage.id,
-                        code=str(gate_data["code"]),
-                        name=str(gate_data["name"]),
-                        required=bool(gate_data.get("required", True)),
-                        checks=[str(item) for item in gate_data.get("checks", [])],
-                        conditions=gate_data.get("conditions", {}),
-                        enabled=bool(gate_data.get("enabled", True)),
-                    )
-                )
-        for exception_data in exceptions or []:
-            if not isinstance(exception_data, dict):
+        # D-26: validar antes de la primera escritura para responder INVALID_ARGUMENT.
+        self._validate_customization(stages, exceptions or [])
+        with self.unit_of_work.transaction():
+            project = self.projects.get(project_id)
+            if project is None:
+                raise SdlcError(ErrorCode.PROJECT_NOT_FOUND, "Proyecto no encontrado")
+            if project.workflow_id is None:
                 raise SdlcError(
-                    ErrorCode.INVALID_ARGUMENT, "Cada excepcion personalizada debe ser un objeto"
+                    ErrorCode.WORKFLOW_NOT_FOUND, "El proyecto no tiene workflow asignado"
                 )
-            valid_from = self._parse_datetime(exception_data.get("valid_from"))
-            valid_until = self._parse_datetime(exception_data.get("valid_until"))
-            self.workflows.save_exception(
-                SdlcException(
+            source = self.workflows.get(project.workflow_id)
+            if source is None:
+                raise SdlcError(ErrorCode.WORKFLOW_NOT_FOUND, "Workflow de origen no encontrado")
+            workflow = self.workflows.save_workflow(
+                SdlcWorkflow(
                     id=uuid4(),
-                    workflow_id=workflow.id,
-                    gate_code=str(exception_data["gate_code"]),
-                    code=str(exception_data["code"]),
-                    reason=str(exception_data["reason"]),
-                    condition=exception_data.get("condition", {}),
-                    status=ReviewStatus.PENDING,
-                    responsible=exception_data.get("responsible"),
-                    valid_from=valid_from,
-                    valid_until=valid_until,
-                    approval_source=exception_data.get("approval_source"),
-                    approval_reference=exception_data.get("approval_reference"),
+                    code=f"{source.code}-{project_id.hex[:8]}",
+                    name=name,
+                    version=version,
+                    status=WorkflowStatus.DRAFT,
+                    source=f"derived:{source.id}",
                 )
             )
-        self.projects.save(replace(project, workflow_id=workflow.id))
-        return self.describe(workflow.id)
+            for position, data in enumerate(stages, start=1):
+                stage = self.workflows.save_stage(
+                    SdlcStage(
+                        id=uuid4(),
+                        workflow_id=workflow.id,
+                        code=str(data["code"]),
+                        name=str(data["name"]),
+                        description=str(data.get("description", "")),
+                        order=int(data.get("order", position)),
+                        required=bool(data.get("required", True)),
+                    )
+                )
+                for gate_data in data.get("gates", []):
+                    self.workflows.save_gate(
+                        SdlcGate(
+                            id=uuid4(),
+                            stage_id=stage.id,
+                            code=str(gate_data["code"]),
+                            name=str(gate_data["name"]),
+                            required=bool(gate_data.get("required", True)),
+                            checks=[str(item) for item in gate_data.get("checks", [])],
+                            conditions=gate_data.get("conditions", {}),
+                            enabled=bool(gate_data.get("enabled", True)),
+                        )
+                    )
+            for exception_data in exceptions or []:
+                valid_from = self._parse_datetime(exception_data.get("valid_from"))
+                valid_until = self._parse_datetime(exception_data.get("valid_until"))
+                self.workflows.save_exception(
+                    SdlcException(
+                        id=uuid4(),
+                        workflow_id=workflow.id,
+                        gate_code=str(exception_data["gate_code"]),
+                        code=str(exception_data["code"]),
+                        reason=str(exception_data["reason"]),
+                        condition=exception_data.get("condition", {}),
+                        status=ReviewStatus.PENDING,
+                        responsible=exception_data.get("responsible"),
+                        valid_from=valid_from,
+                        valid_until=valid_until,
+                        approval_source=exception_data.get("approval_source"),
+                        approval_reference=exception_data.get("approval_reference"),
+                    )
+                )
+            self.projects.save(replace(project, workflow_id=workflow.id))
+            return self.describe(workflow.id)
+
+    @classmethod
+    def _validate_customization(cls, stages: list[Any], exceptions: list[Any]) -> None:
+        """Comprueba campos obligatorios; el mensaje nombra la posicion, nunca el valor."""
+        for stage_index, stage in enumerate(stages):
+            stage_path = f"stages[{stage_index}]"
+            cls._require_fields(stage, stage_path, ("code", "name"))
+            gates = stage.get("gates", [])
+            if not isinstance(gates, list):
+                raise SdlcError(
+                    ErrorCode.INVALID_ARGUMENT, f"{stage_path}.gates debe ser una lista"
+                )
+            for gate_index, gate in enumerate(gates):
+                cls._require_fields(gate, f"{stage_path}.gates[{gate_index}]", ("code", "name"))
+        for exception_index, exception in enumerate(exceptions):
+            cls._require_fields(
+                exception, f"exceptions[{exception_index}]", ("gate_code", "code", "reason")
+            )
+
+    @staticmethod
+    def _require_fields(data: Any, path: str, fields: tuple[str, ...]) -> None:
+        if not isinstance(data, dict):
+            raise SdlcError(ErrorCode.INVALID_ARGUMENT, f"{path} debe ser un objeto")
+        for field in fields:
+            value = data.get(field)
+            if value is None or (isinstance(value, str) and not value.strip()):
+                raise SdlcError(
+                    ErrorCode.INVALID_ARGUMENT, f"Falta el campo obligatorio {path}.{field}"
+                )
 
     @staticmethod
     def _parse_datetime(value: Any) -> datetime | None:

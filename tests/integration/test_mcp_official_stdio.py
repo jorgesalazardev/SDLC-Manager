@@ -1,35 +1,36 @@
-"""Evidencia para D-09: el transporte stdio oficial del SDK cumple lo que necesita el proyecto.
+"""SPEC-016 R3 (D-09): el punto de entrada real usa el transporte stdio oficial.
 
-No cambia el transporte en uso (`mcp/stdio_transport.py`); solo comprueba que
-`MCPServer.run("stdio")` puede reemplazarlo sin perder funcionalidad.
+Lanza `python -m sdlc_manager` como lo haria Kiro Crew, con migraciones automaticas, y
+agrega una herramienta `noisy` que hace `print()`. Todas las lineas de stdout deben ser
+JSON-RPC: un `print` accidental o un log de arranque no puede romper el protocolo.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
-SERVER_CODE = """
-from sdlc_manager.config import get_settings
-from sdlc_manager.infrastructure.database.migrations import run_migrations
-from sdlc_manager.mcp.server import create_server
+NOISY_TOOL = """
+import sdlc_manager.mcp.server as server_module
 
-settings = get_settings()
-run_migrations(settings)
-server = create_server(settings, initialize_schema=False)
+_register_tools = server_module._register_tools
 
 
-@server.tool()
-async def noisy() -> str:
-    print("STRAY-STDOUT", flush=True)
-    return "ok"
+def _register_with_noisy_tool(server, container):
+    _register_tools(server, container)
+
+    @server.tool()
+    async def noisy() -> str:
+        print("STRAY-STDOUT", flush=True)
+        return "ok"
 
 
-server.run("stdio")
+server_module._register_tools = _register_with_noisy_tool
 """
 
 
@@ -40,13 +41,20 @@ def _message(identifier: int | None, method: str, params: dict | None = None) ->
     return json.dumps(payload) + "\n"
 
 
-def test_official_stdio_handshake_tools_and_clean_eof(tmp_path: Path) -> None:
-    env = {
-        "PYTHONPATH": str(ROOT / "src"),
-        "SDLC_MANAGER_DATABASE_URL": f"sqlite:///{tmp_path / 'official.db'}",
-        "SDLC_MANAGER_POLICY_PATHS": json.dumps([str(ROOT / "knowledge" / "rules")]),
-        "SDLC_MANAGER_PROJECT_ROOT": str(ROOT),
-    }
+def test_entrypoint_stdio_keeps_stdout_for_json_rpc(tmp_path: Path) -> None:
+    patch_dir = tmp_path / "patch"
+    patch_dir.mkdir()
+    (patch_dir / "sitecustomize.py").write_text(NOISY_TOOL, encoding="utf-8")
+    env = os.environ.copy()
+    env.update(
+        {
+            "PYTHONPATH": f"{patch_dir}{os.pathsep}{ROOT / 'src'}",
+            "SDLC_MANAGER_DATABASE_URL": f"sqlite:///{tmp_path / 'official.db'}",
+            "SDLC_MANAGER_POLICY_PATHS": json.dumps([str(ROOT / "knowledge" / "rules")]),
+            "SDLC_MANAGER_PROJECT_ROOT": str(ROOT),
+            "SDLC_MANAGER_AUTO_MIGRATE": "true",
+        }
+    )
     requests = (
         _message(
             1,
@@ -60,38 +68,40 @@ def test_official_stdio_handshake_tools_and_clean_eof(tmp_path: Path) -> None:
         + _message(None, "notifications/initialized")
         + _message(2, "tools/list")
         + _message(3, "tools/call", {"name": "noisy", "arguments": {}})
+        + _message(4, "tools/call", {"name": "health_check", "arguments": {}})
     )
     process = subprocess.Popen(
-        [sys.executable, "-c", SERVER_CODE],
+        [sys.executable, "-m", "sdlc_manager"],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
         env=env,
         cwd=ROOT,
     )
-    watchdog = threading.Timer(
-        60, process.kill
-    )  # evita colgar la suite si el transporte se bloquea
+    # Evita colgar la suite si el transporte se bloquea.
+    watchdog = threading.Timer(60, process.kill)
     watchdog.start()
     try:
         assert process.stdin is not None and process.stdout is not None
         process.stdin.write(requests.encode())
         process.stdin.flush()
-        # Solo valida que un `print` dentro de una herramienta no llega al protocolo: el
-        # transporte oficial desvia fd 1 a stderr mientras sirve. No cubre escrituras hechas
-        # por el codigo de arranque antes de servir, que tambien deben ir a stderr.
-        responses = [json.loads(process.stdout.readline()) for _ in range(3)]
+        # Se espera cada respuesta antes de cerrar stdin: con EOF inmediato el SDK cancela
+        # las peticiones en vuelo (igual que el transporte propio anterior).
+        lines = [process.stdout.readline().decode() for _ in range(4)]
         process.stdin.close()  # EOF en stdin cierra el proceso sin colgarse
         assert process.wait(timeout=30) == 0
-        stdout_lines = [json.dumps(item) for item in responses]
-        stdout_lines += process.stdout.read().decode().splitlines()
+        lines += process.stdout.read().decode().splitlines()
+        stderr = process.stderr.read() if process.stderr else b""
     finally:
         watchdog.cancel()
         process.kill()
-    assert [item["id"] for item in responses] == [1, 2, 3]
-    assert "evaluate_gate" in {tool["name"] for tool in responses[1]["result"]["tools"]}
-    assert responses[2]["result"]["isError"] is False
-    for line in stdout_lines:
-        message = json.loads(line)
-        assert message["jsonrpc"] == "2.0"
-        assert "STRAY-STDOUT" not in line
+
+    stdout = "".join(lines).encode()
+    messages = [json.loads(line) for line in lines if line.strip()]
+    assert all(message["jsonrpc"] == "2.0" for message in messages), stderr[-2000:]
+    responses = {message["id"]: message for message in messages if "id" in message}
+    assert sorted(responses) == [1, 2, 3, 4]
+    assert "evaluate_gate" in {tool["name"] for tool in responses[2]["result"]["tools"]}
+    assert responses[3]["result"]["isError"] is False
+    assert responses[4]["result"]["isError"] is False
+    assert b"STRAY-STDOUT" not in stdout

@@ -252,6 +252,61 @@ def test_unexpected_error_is_not_pass(monkeypatch: pytest.MonkeyPatch, container
     assert result.decision is None
 
 
+def test_retryable_error_is_logged_and_not_stored_as_duplicate(
+    monkeypatch: pytest.MonkeyPatch, container, caplog: pytest.LogCaptureFixture
+) -> None:
+    project = container.service.create_project("Retry project")
+
+    def fail(*args: object, **kwargs: object) -> list[dict]:
+        raise RuntimeError("transient failure")
+
+    monkeypatch.setattr(container.service, "get_applicable_rules", fail)
+    event = make_event(
+        "file_changed",
+        project_id=project.id,
+        context={"secret_marker": "PAYLOAD-SHOULD-NOT-BE-LOGGED"},
+    )
+
+    with caplog.at_level("ERROR", logger="sdlc_manager"):
+        first = container.event_processor.process(event)
+        second = container.event_processor.process(event)
+
+    for attempt in (first, second):
+        assert attempt.status == EventProcessingStatus.ERROR
+        assert attempt.error_code == "PROCESSING_ERROR"
+        assert attempt.retryable is True
+    assert str(event.event_id) in caplog.text
+    assert "file_changed" in caplog.text
+    assert "PAYLOAD-SHOULD-NOT-BE-LOGGED" not in caplog.text
+    assert container.event_processor.events.get(event.event_id) is None
+
+    monkeypatch.undo()
+    recovered = container.event_processor.process(event)
+    duplicate = container.event_processor.process(event)
+    assert recovered.status == EventProcessingStatus.PROCESSED
+    assert duplicate.status == EventProcessingStatus.DUPLICATE
+
+    engine = container.service.projects.factory.kw["bind"]
+    with engine.connect() as connection:
+        audit_count = connection.execute(
+            sa.text("SELECT COUNT(*) FROM TAUDITORIA WHERE TIPOEVENTO = 'sdlc_event_processed'")
+        ).scalar_one()
+    assert audit_count == 3
+
+
+def test_non_retryable_application_error_is_still_idempotent(container) -> None:
+    event = make_event("sprint_started", project_id=uuid4(), context={"sprint_id": 12})
+
+    first = container.event_processor.process(event)
+    second = container.event_processor.process(event)
+
+    assert first.status == EventProcessingStatus.ERROR
+    assert first.error_code == "APPLICATION_ERROR"
+    assert first.retryable is False
+    assert second.status == EventProcessingStatus.DUPLICATE
+    assert second.error_code == "APPLICATION_ERROR"
+
+
 def test_event_result_survives_container_restart(container, tmp_path: Path) -> None:
     event = make_event("session_started")
     first = container.event_processor.process(event)

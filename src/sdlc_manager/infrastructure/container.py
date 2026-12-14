@@ -9,7 +9,12 @@ from ..config import Settings
 from ..engines.policy_engine import PolicyEngine
 from ..engines.practice_engine import PracticeEngine
 from ..engines.workflow_engine import WorkflowEngine
-from .database.db import create_database_engine, create_schema, create_session_factory
+from .database.db import (
+    SqlAlchemyUnitOfWork,
+    create_database_engine,
+    create_schema,
+    create_session_factory,
+)
 from .policy_loader.loader import PolicyLoader
 from .repositories.sqlalchemy_repositories import (
     SqlAlchemyAuditRepository,
@@ -41,9 +46,10 @@ def build_container(settings: Settings, initialize_schema: bool = True) -> Appli
     if initialize_schema:
         create_schema(engine)
     factory = create_session_factory(engine)
+    unit_of_work = SqlAlchemyUnitOfWork(factory)
     projects = SqlAlchemyProjectRepository(factory)
     workflow_repository = SqlAlchemyWorkflowRepository(factory)
-    default_workflow = WorkflowInitializer(workflow_repository, projects).install(
+    default_workflow = WorkflowInitializer(workflow_repository, projects, unit_of_work).install(
         load_workflow(settings.resolve_path(settings.workflow_template_path))
     )
     policies = PolicyLoader(settings.resolved_policy_paths()).load()
@@ -67,16 +73,18 @@ def build_container(settings: Settings, initialize_schema: bool = True) -> Appli
         workflow_engine=workflow_engine,
         audits=audit_repository,
         default_workflow_id=default_workflow.id,
+        unit_of_work=unit_of_work,
     )
     return ApplicationContainer(
         service=service,
         policy_engine=policy_engine,
-        workflow_service=WorkflowService(workflow_repository, projects),
+        workflow_service=WorkflowService(workflow_repository, projects, unit_of_work),
         workflow_engine=workflow_engine,
         event_processor=SdlcEventProcessor(
             service,
             event_repository,
             audit_repository,
             SddnxpReader(settings.project_root),
+            unit_of_work,
         ),
     )

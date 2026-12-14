@@ -62,7 +62,7 @@ Antes de agregar el catálogo y `get_task_context` hay que corregir tres fallas 
 
 ## Decisiones pendientes
 
-D-09 (retirar el transporte propio) y D-10 (formato del error). Ver `docs/vision.md`, sección 7.
+D-09 (retirar el transporte propio; sigue pendiente y se ejecuta en SPEC-016) y D-10 (formato del error; aceptada por Jorge el 2026-12-10). Ver `docs/vision.md`, sección 7.
 
 ## Fuera De Alcance Inicial
 

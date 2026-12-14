@@ -43,7 +43,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    W0[SPEC-012 Prerrequisitos] --> W1[SPEC-013 Catalogo]
+    W0[SPEC-012 Prerrequisitos] --> W0b[SPEC-016 Robustez del nucleo]
+    W0b --> W1[SPEC-013 Catalogo]
     W1 --> W2[SPEC-014 get_task_context]
     W2 --> W3[SPEC-015 Exportacion y validacion Kiro]
     W3 --> W4[SPEC-015 Codex]

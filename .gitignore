@@ -10,4 +10,5 @@ coverage.xml
 data/
 *.sqlite3
 *.db
+.idea
 

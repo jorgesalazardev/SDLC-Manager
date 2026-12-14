@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ...domain.enums import ReviewStatus, WorkflowStatus
 from ...domain.models import SdlcException, SdlcGate, SdlcStage, SdlcWorkflow
 from ...domain.ports.repositories import ProjectRepository, WorkflowRepository
+from ...domain.ports.unit_of_work import NullUnitOfWork, UnitOfWork
 
 
 class WorkflowLoadError(ValueError):
@@ -81,65 +82,72 @@ def stable_id(workflow_code: str, item_code: str) -> UUID:
 
 
 class WorkflowInitializer:
-    def __init__(self, workflows: WorkflowRepository, projects: ProjectRepository) -> None:
+    def __init__(
+        self,
+        workflows: WorkflowRepository,
+        projects: ProjectRepository,
+        unit_of_work: UnitOfWork | None = None,
+    ) -> None:
         self.workflows = workflows
         self.projects = projects
+        self.unit_of_work: UnitOfWork = unit_of_work or NullUnitOfWork()
 
     def install(self, template: WorkflowYaml) -> SdlcWorkflow:
-        workflow = self.workflows.get_by_code_version(template.code, template.version)
-        if workflow is None:
-            workflow = SdlcWorkflow(
-                id=stable_id(template.code, template.version),
-                code=template.code,
-                name=template.name,
-                version=template.version,
-                status=WorkflowStatus(template.status),
-                source=template.source,
-            )
-            self.workflows.save_workflow(workflow)
-            for stage_data in template.stages:
-                stage = SdlcStage(
-                    id=stable_id(template.code, stage_data.code),
-                    workflow_id=workflow.id,
-                    code=stage_data.code,
-                    name=stage_data.name,
-                    description=stage_data.description,
-                    order=stage_data.order,
-                    required=stage_data.required,
+        with self.unit_of_work.transaction():
+            workflow = self.workflows.get_by_code_version(template.code, template.version)
+            if workflow is None:
+                workflow = SdlcWorkflow(
+                    id=stable_id(template.code, template.version),
+                    code=template.code,
+                    name=template.name,
+                    version=template.version,
+                    status=WorkflowStatus(template.status),
+                    source=template.source,
                 )
-                self.workflows.save_stage(stage)
-                for gate_data in stage_data.gates:
-                    self.workflows.save_gate(
-                        SdlcGate(
-                            id=stable_id(template.code, f"gate/{gate_data.code}"),
-                            stage_id=stage.id,
-                            code=gate_data.code,
-                            name=gate_data.name,
-                            required=gate_data.required,
-                            checks=gate_data.checks,
-                            conditions=gate_data.conditions,
-                            enabled=gate_data.enabled,
+                self.workflows.save_workflow(workflow)
+                for stage_data in template.stages:
+                    stage = SdlcStage(
+                        id=stable_id(template.code, stage_data.code),
+                        workflow_id=workflow.id,
+                        code=stage_data.code,
+                        name=stage_data.name,
+                        description=stage_data.description,
+                        order=stage_data.order,
+                        required=stage_data.required,
+                    )
+                    self.workflows.save_stage(stage)
+                    for gate_data in stage_data.gates:
+                        self.workflows.save_gate(
+                            SdlcGate(
+                                id=stable_id(template.code, f"gate/{gate_data.code}"),
+                                stage_id=stage.id,
+                                code=gate_data.code,
+                                name=gate_data.name,
+                                required=gate_data.required,
+                                checks=gate_data.checks,
+                                conditions=gate_data.conditions,
+                                enabled=gate_data.enabled,
+                            )
+                        )
+                for exception_data in template.exceptions:
+                    self.workflows.save_exception(
+                        SdlcException(
+                            id=stable_id(template.code, f"exception/{exception_data.code}"),
+                            workflow_id=workflow.id,
+                            gate_code=exception_data.gate_code,
+                            code=exception_data.code,
+                            reason=exception_data.reason,
+                            condition=exception_data.condition,
+                            status=ReviewStatus.PENDING,
+                            responsible=exception_data.responsible,
+                            valid_from=_parse_datetime(exception_data.valid_from),
+                            valid_until=_parse_datetime(exception_data.valid_until),
+                            approval_source=exception_data.approval_source,
+                            approval_reference=exception_data.approval_reference,
                         )
                     )
-            for exception_data in template.exceptions:
-                self.workflows.save_exception(
-                    SdlcException(
-                        id=stable_id(template.code, f"exception/{exception_data.code}"),
-                        workflow_id=workflow.id,
-                        gate_code=exception_data.gate_code,
-                        code=exception_data.code,
-                        reason=exception_data.reason,
-                        condition=exception_data.condition,
-                        status=ReviewStatus.PENDING,
-                        responsible=exception_data.responsible,
-                        valid_from=_parse_datetime(exception_data.valid_from),
-                        valid_until=_parse_datetime(exception_data.valid_until),
-                        approval_source=exception_data.approval_source,
-                        approval_reference=exception_data.approval_reference,
-                    )
-                )
-        self._assign_unassigned_projects(workflow.id)
-        return workflow
+            self._assign_unassigned_projects(workflow.id)
+            return workflow
 
     def _assign_unassigned_projects(self, workflow_id: UUID) -> None:
         for project in self.projects.list_all():
