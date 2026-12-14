@@ -1,0 +1,15 @@
+specId: SPEC-016
+name: core-robustness
+version: 0.1.0
+status: implementation-in-progress
+owner: project-owner
+createdAt: "2026-12-10"
+updatedAt: "2026-12-13"
+documents:
+  - requirements.md
+  - design.md
+  - tasks.md
+dependencies:
+  - SPEC-004
+  - SPEC-011
+  - SPEC-012

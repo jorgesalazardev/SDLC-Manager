@@ -17,6 +17,7 @@ dependencies:
   - SPEC-010
 children:
   - SPEC-012
+  - SPEC-016
   - SPEC-013
   - SPEC-014
   - SPEC-015

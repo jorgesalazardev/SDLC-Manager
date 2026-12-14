@@ -313,6 +313,32 @@ def test_cli_persists_duplicate_and_rejects_conflicting_event(tmp_path: Path) ->
     assert result(conflict)["error_code"] == "EVENT_ID_REUSED"
 
 
+def test_cli_retryable_error_is_reported_on_every_attempt(tmp_path: Path) -> None:
+    database = tmp_path / "retry.db"
+    project_id, _, _ = prepare_project(database)
+    patch_dir = tmp_path / "patch"
+    patch_dir.mkdir()
+    (patch_dir / "sitecustomize.py").write_text(
+        "from sdlc_manager.application.services.sdlc_service import SdlcService\n"
+        "def _fail(*args, **kwargs):\n"
+        "    raise RuntimeError('forced transient failure')\n"
+        "SdlcService.get_applicable_rules = _fail\n",
+        encoding="utf-8",
+    )
+    environment = {"PYTHONPATH": f"{patch_dir}{os.pathsep}{ROOT / 'src'}"}
+    payload = event_payload("file_changed", project_id=project_id)
+
+    first = invoke_cli(database, payload, environment=environment)
+    second = invoke_cli(database, payload, environment=environment)
+
+    for attempt in (first, second):
+        assert attempt.returncode == 51
+        assert result(attempt)["status"] == "ERROR"
+        assert result(attempt)["error_code"] == "PROCESSING_ERROR"
+        assert payload["event_id"].encode() in attempt.stderr
+        assert b"forced transient failure" not in attempt.stdout
+
+
 def test_cli_reports_bootstrap_error_without_success(tmp_path: Path) -> None:
     process = invoke_cli(
         tmp_path / "unused.db",

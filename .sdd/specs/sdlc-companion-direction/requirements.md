@@ -9,6 +9,7 @@ La épica no implementa funcionalidad. Fija el modelo, el orden de entrega y los
 | Spec | Nombre | Contenido |
 |---|---|---|
 | SPEC-012 | `mcp-foundation-fixes` | Prerrequisitos: evento canónico, errores estructurados, transporte `stdio` |
+| SPEC-016 | `core-robustness` | Robustez del núcleo: errores visibles en el procesador, transacción por caso de uso, transporte `stdio` oficial |
 | SPEC-013 | `catalog-profile-steerings-skills` | Catálogo por ámbito: perfil, steerings, skills; recursos y prompts MCP |
 | SPEC-014 | `task-context` | Herramienta `get_task_context` y CLI `context` |
 | SPEC-015 | `native-export` | Exportación nativa por cliente y validación de punta a punta |
@@ -87,8 +88,8 @@ Detalle: ADR 0014 y SPEC-015.
 
 ## Decisiones pendientes
 
-El registro completo está en `docs/vision.md`, sección 7. Siguen abiertas, entre otras: D-04 (licencia), D-07 (cierre de SPEC-010) y D-09 (transporte propio). D-05 (Dependabot) quedó resuelta el 2026-12-10.
+El registro completo está en `docs/vision.md`, sección 7. Siguen abiertas, entre otras: D-04 (licencia), D-07 (cierre de SPEC-010) y D-09 (transporte propio, se ejecuta en SPEC-016). D-05 (Dependabot) quedó resuelta el 2026-12-10. D-10 (formato del error MCP) quedó aceptada el 2026-12-10.
 
 ## Alcance MVP de la épica
 
-SPEC-012, SPEC-013, SPEC-014 y SPEC-015 para Kiro; después Codex.
+SPEC-012, SPEC-016, SPEC-013, SPEC-014 y SPEC-015 para Kiro; después Codex.

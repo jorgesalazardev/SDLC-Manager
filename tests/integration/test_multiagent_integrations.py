@@ -31,7 +31,16 @@ def test_client_mcp_configurations_are_present_and_structured() -> None:
     assert "sdlc-manager" in kiro["mcpServers"]
     assert claude["mcpServers"]["sdlc-manager"]["type"] == "stdio"
     assert opencode["mcp"]["servers"]["sdlc-manager"]["type"] == "local"
-    assert codex["mcp_servers"]["sdlc-manager"]["command"] == "uv"
+    codex_server = codex["mcp_servers"]["sdlc-manager"]
+    assert codex_server["command"].endswith("uv")
+    # El cliente no lanza el proceso desde la raiz del repo: --directory es obligatorio.
+    native_args = [
+        kiro["mcpServers"]["sdlc-manager"]["args"],
+        claude["mcpServers"]["sdlc-manager"]["args"],
+        codex_server["args"],
+    ]
+    for args in native_args:
+        assert "--directory" in args
 
 
 def test_kiro_hook_is_disabled_and_non_blocking_by_default() -> None:

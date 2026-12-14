@@ -19,6 +19,19 @@ from sdlc_manager.mcp.server import get_server_for_tests
 PROJECT_ID = "00e57f27-4f4c-47d0-be96-84f1b7162a99"
 
 
+def assert_invalid_argument(result, expected_detail: str) -> None:
+    """D-10: el error llega como isError con JSON {error_code, message, retryable}."""
+    assert result.is_error is True
+    payload = json.loads(result.content[0].text)
+    assert payload["error_code"] == "INVALID_ARGUMENT"
+    assert payload["retryable"] is False
+    assert expected_detail in payload["message"]
+    assert result.structured_content == payload
+    assert "pydantic.dev" not in result.content[0].text
+    assert "Error executing tool" not in result.content[0].text
+    assert "Traceback" not in result.content[0].text
+
+
 def resolve_json_schema(schema: dict, root: dict) -> dict:
     resolved = schema
     while "$ref" in resolved:
@@ -180,6 +193,7 @@ async def test_mcp_stdio_accepts_json_uuid_and_detects_generic_policy(
                 },
             )
             assert invalid_result.is_error is True
+            assert_invalid_argument(invalid_result, "input.project_id: debe ser un UUID valido")
 
 
 @pytest.mark.asyncio
@@ -349,3 +363,127 @@ def test_migrations_do_not_disable_existing_loggers(tmp_path: Path) -> None:
         )
     )
     assert logger.disabled is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stages", "exceptions", "location"),
+    [
+        (
+            [{"code": "build", "name": "Build", "gates": [{"code": "lint"}]}],
+            [],
+            "stages[0].gates[0].name",
+        ),
+        ([{"name": "Build"}], [], "stages[0].code"),
+        (
+            [{"code": "build", "name": "Build"}],
+            [{"gate_code": "lint", "code": "EXC-1"}],
+            "exceptions[0].reason",
+        ),
+        ([{"code": "build", "name": "Build", "gates": ["SECRET-VALUE"]}], [], "stages[0].gates[0]"),
+    ],
+)
+async def test_mcp_customize_rejects_incomplete_data_before_writing(
+    tmp_path: Path, stages: list, exceptions: list, location: str
+) -> None:
+    server, container = get_server_for_tests(_settings(tmp_path, "customize-invalid.db"))
+    project = container.service.create_project("Customize invalid")
+    async with Client(server) as client:
+        result = await client.call_tool(
+            "customize_sdlc_workflow",
+            {
+                "input": {
+                    "project_id": str(project.id),
+                    "name": "Custom",
+                    "version": "2.0.0",
+                    "stages": stages,
+                    "exceptions": exceptions,
+                }
+            },
+        )
+    assert result.is_error is True
+    assert result.structured_content["error_code"] == "INVALID_ARGUMENT"
+    assert location in result.structured_content["message"]
+    assert "SECRET-VALUE" not in result.content[0].text
+    assert str(project.id) not in result.content[0].text
+
+
+def _stdio_parameters(tmp_path: Path, name: str) -> StdioServerParameters:
+    root = Path(__file__).parents[2]
+    return StdioServerParameters(
+        command=str(root / ".venv" / "bin" / "python"),
+        args=["-m", "sdlc_manager"],
+        env={
+            "SDLC_MANAGER_DATABASE_URL": f"sqlite:///{tmp_path / name}",
+            "SDLC_MANAGER_POLICY_PATHS": json.dumps([str(root / "knowledge" / "rules")]),
+            "SDLC_MANAGER_PROJECT_ROOT": str(root),
+            "SDLC_MANAGER_AUTO_MIGRATE": "true",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_mcp_stdio_argument_validation_errors_are_structured_json(tmp_path: Path) -> None:
+    """Hallazgo de la validacion manual en Kiro Crew (SPEC-016, tarea 9).
+
+    El SDK valida los argumentos antes de invocar la herramienta, asi que `tool_errors`
+    no ve estos errores. Deben llegar igual como JSON con INVALID_ARGUMENT.
+    """
+    async with Client(_stdio_parameters(tmp_path, "stdio-validation.db")) as client:
+        tools = (await client.list_tools()).tools
+        assert len(tools) == 21
+        sprint_tool = next(tool for tool in tools if tool.name == "create_sprint")
+        sprint_input = resolve_json_schema(
+            sprint_tool.input_schema["properties"]["input"], sprint_tool.input_schema
+        )
+        assert {"project_id", "name"}.issubset(sprint_input["properties"])
+        assert set(sprint_input["required"]) == {"project_id", "name"}
+
+        cases = [
+            # UUID invalido (paso 10 de la prueba en Kiro Crew).
+            (
+                "create_sprint",
+                {"input": {"project_id": "abc", "name": "Sprint 1"}},
+                "input.project_id: debe ser un UUID valido",
+            ),
+            # Campo requerido faltante.
+            (
+                "create_sprint",
+                {"input": {"project_id": PROJECT_ID}},
+                "input.name: campo obligatorio",
+            ),
+            # Objeto `input` ausente.
+            ("create_project", {}, "input: campo obligatorio"),
+            # Tipo erroneo.
+            (
+                "create_user_story",
+                {
+                    "input": {
+                        "project_id": PROJECT_ID,
+                        "title": "Historia",
+                        "acceptance_criteria": "un criterio",
+                    }
+                },
+                "input.acceptance_criteria: debe ser una lista",
+            ),
+            (
+                "create_sprint",
+                {"input": {"project_id": PROJECT_ID, "name": 42}},
+                "input.name: debe ser texto",
+            ),
+            # Varios errores a la vez.
+            (
+                "process_sdlc_event",
+                {"input": {"event_id": "x"}},
+                "input.event_type: campo obligatorio",
+            ),
+        ]
+        for tool_name, arguments, expected_detail in cases:
+            result = await client.call_tool(tool_name, arguments)
+            assert_invalid_argument(result, expected_detail)
+            assert "abc" not in result.content[0].text
+            assert "un criterio" not in result.content[0].text
+
+        # Una herramienta inexistente no es un error de argumentos: sigue igual que antes.
+        unknown = await client.call_tool("no_such_tool", {})
+        assert unknown.is_error is True

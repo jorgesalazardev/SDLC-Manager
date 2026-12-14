@@ -12,6 +12,10 @@
 
 ## Instalación MCP
 
+### Modo desarrollo (desde un clon local)
+
+La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+
 Revisar `opencode.config.example.jsonc` y combinarlo con la configuración del
 usuario sin sobrescribir claves existentes. La configuración usa la estructura
 actual `mcp.servers` y un servidor `local` con comando stdio.

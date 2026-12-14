@@ -31,8 +31,7 @@ from ..application.schemas import (
 from ..config import Settings, get_settings
 from ..domain.enums import KnowledgeScope, ReviewStatus
 from ..infrastructure.container import ApplicationContainer, build_container
-from .errors import tool_errors
-from .stdio_transport import run_stdio
+from .errors import StructuredErrorMCPServer, tool_errors
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +39,7 @@ logger = logging.getLogger(__name__)
 def create_server(settings: Settings | None = None, initialize_schema: bool = True) -> MCPServer:
     active_settings = settings or get_settings()
     container = build_container(active_settings, initialize_schema=initialize_schema)
-    server = MCPServer("sdlc-manager", version="0.1.0")
+    server = StructuredErrorMCPServer("sdlc-manager", version="0.1.0")
     _register_tools(server, container)
     return server
 
@@ -311,11 +310,13 @@ def _evidence_to_dict(evidence: Any) -> dict[str, Any]:
 
 def get_server_for_tests(settings: Settings) -> tuple[MCPServer, ApplicationContainer]:
     container = build_container(settings)
-    server = MCPServer("sdlc-manager", version="0.1.0")
+    server = StructuredErrorMCPServer("sdlc-manager", version="0.1.0")
     _register_tools(server, container)
     return server, container
 
 
 def main(server: MCPServer | None = None) -> None:
     logging.basicConfig(stream=sys.stderr, level=get_settings().log_level)
-    run_stdio(server or create_server(initialize_schema=False))
+    # Transporte stdio oficial del SDK (D-09): reserva stdout para JSON-RPC y desvia a
+    # stderr cualquier print() hecho mientras sirve.
+    (server or create_server(initialize_schema=False)).run(transport="stdio")

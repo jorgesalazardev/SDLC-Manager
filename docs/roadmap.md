@@ -31,11 +31,12 @@ Confirmado (acordado el 8 de diciembre de 2026):
 Propuesto (sin aprobar):
 
 - SPEC-012 — Prerrequisitos del MCP: nombre canónico de evento y errores estructurados.
+- SPEC-016 — Robustez del núcleo: errores visibles en el procesador de eventos, una transacción por caso de uso y transporte `stdio` oficial (D-09).
 - SPEC-013 — Catálogo por ámbito, perfil de stack, steerings y skills.
 - SPEC-014 — Herramienta `get_task_context`.
 - SPEC-015 — Exportación nativa a Kiro, Codex y Claude Code, y validación de punta a punta por cliente.
 
-Orden de entrega: SPEC-012, SPEC-013, SPEC-014, SPEC-015 (Kiro Crew), SPEC-015 (Codex).
+Orden de entrega: SPEC-012, SPEC-016, SPEC-013, SPEC-014, SPEC-015 (Kiro Crew), SPEC-015 (Codex). Jorge confirmó el 2026-12-13 avanzar en este orden, con SPEC-016 después de SPEC-012 y antes de SPEC-013.
 
 ## V3 — Paquetes por organización y equipo
 

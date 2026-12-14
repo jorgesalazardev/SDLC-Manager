@@ -231,7 +231,7 @@ specifications:
       - src/sdlc_manager/infrastructure/container.py
       - src/sdlc_manager/infrastructure/integrations/installer.py
       - src/sdlc_manager/infrastructure/sddnxp/reader.py
-      - src/sdlc_manager/mcp/stdio_transport.py
+      - src/sdlc_manager/mcp/server.py
       - integrations/common/hook_runner.py
       - integrations/claude-code/hook_event.py
       - integrations/opencode/plugin/index.ts

@@ -16,10 +16,12 @@ Los resultados de los clientes se clasifican como:
   cliente.
 - **NO VERIFICADO:** no se pudo comprobar la ejecución específica del cliente.
 
-El transporte stdio utiliza el `MCPServer` del SDK oficial y un adaptador local
-de streams para mantener la lectura y escritura no bloqueantes en el entorno
-Python utilizado para la validación. El adaptador conserva JSON-RPC por linea,
-reserva `stdout` para MCP y envia diagnostico a `stderr`.
+El transporte stdio utiliza el `MCPServer` del SDK oficial con
+`MCPServer.run(transport="stdio")` (SPEC-016, D-09). El adaptador local de streams
+que se usaba antes se retiró: el transporte oficial conserva JSON-RPC por línea,
+reserva `stdout` para MCP, desvía a `stderr` cualquier `print()` hecho mientras
+sirve y envía el diagnóstico a `stderr`. La validación manual en Kiro Crew sigue
+pendiente (tarea 9 de SPEC-016).
 
 ## Arquitectura implementada
 

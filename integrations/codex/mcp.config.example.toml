@@ -1,4 +1,3 @@
 [mcp_servers.sdlc-manager]
-command = "uv"
-args = ["run", "--frozen", "sdlc-manager"]
-cwd = "."
+command = "/ruta/absoluta/a/uv"
+args = ["run", "--directory", "/ruta/absoluta/a/SDLC-Manager", "--frozen", "sdlc-manager"]

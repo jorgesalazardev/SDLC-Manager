@@ -26,9 +26,11 @@ Contrastado con el código de `main` (commit `eadeff6`, 2026-12-10), que incluye
 | Documentación pesada. | 7.396 líneas `.md` contra 5.770 de `src/`. |
 | Sin licencia. | No existe `LICENSE*` ni campo `license` en `pyproject.toml`. |
 | `.sdd/backups` versionado. | 3 archivos; el manifiesto contiene una ruta absoluta de la máquina del autor. |
-| Transporte `stdio` propio con atributo privado. | `mcp/stdio_transport.py:72` usa `server._lowlevel_server`; el SDK 2.3.0 ofrece `MCPServer.run(transport="stdio")`. |
+| Transporte `stdio` propio con atributo privado. | `mcp/stdio_transport.py:72` usa `server._lowlevel_server`; el SDK 2.3.0 ofrece `MCPServer.run(transport="stdio")`. Retirado en SPEC-016; D-09 aceptada tras la validación en Kiro Crew el 2026-12-13. |
 | Solo herramientas MCP. | `mcp/server.py`: 21 `@server.tool()`, 0 recursos, 0 prompts. |
 | ADR duplicados. | `.sdd/adrs/` (0001 a 0012) es el canónico: lo referencian `traceability.yaml`, las `spec.yaml` y `AGENTS.md`. `docs/adr/` (0001 a 0006) tiene redacción distinta. No se corrige en esta rama. |
+| El procesador de eventos guarda los errores reintentables como eventos procesados. | `application/services/event_processor.py:71-80`: `except Exception` devuelve `ERROR` / `PROCESSING_ERROR` reintentable sin log y `_persist` lo guarda. Reproducido el 2026-12-10 en `feat/spec-012-mcp-foundation-fixes`: primera llamada `ERROR`, reintento `DUPLICATE`. Corregido en SPEC-016. |
+| No hay transacción por caso de uso: cada llamada a un repositorio confirma su sesión. | `infrastructure/database/db.py:43-53`. Reproducido el 2026-12-10: `customize_sdlc_workflow` con un gate sin `name` responde `INTERNAL_ERROR` y deja un workflow `DRAFT` derivado huérfano (`workflow_service.py:106-138` en la rama de SPEC-012). Corregido en SPEC-016. |
 
 ## 3. Casos de uso
 
@@ -109,8 +111,8 @@ Pendiente de verificar:
 | D-05 | Dependabot | **Resuelta** (fusionada, 2026-12-10) | La PR #26 se cerró; la #27 (github-actions) y la #28 (pip, reemplaza a la #26) se fusionaron en `main`, junto con la PR #24. |
 | D-06 | Superficie de Kiro Crew en el trabajo | **Aceptada: IDE-like (Kiro Crew)** (Jorge, 2026-12-08) | Aplicación con ventana; aplican los modos `fileMatch`, `manual` y `auto`. El respaldo compatible con el CLI es opcional. Versión instalada aún por registrar. |
 | D-07 | Cierre de SPEC-010 | Pendiente | Tareas 2, 4, 7 y 8 abiertas. |
-| D-09 | Retirar el transporte `stdio` propio | Pendiente | Retirar si las pruebas pasan con `MCPServer.run("stdio")`. |
-| D-10 | Formato del error MCP | Pendiente | Recomendado JSON. |
+| D-09 | Retirar el transporte `stdio` propio | Aceptada (2026-12-13) | Validado por Jorge en Kiro Crew 0.15.0 con `MCPServer.run("stdio")`: servidor en línea con 21 herramientas, flujo de 10 llamadas sin cuelgues ni desconexiones y errores en JSON estructurado. Retirado en SPEC-016. |
+| D-10 | Formato del error MCP | **Aceptada** (Jorge, 2026-12-10) | Resultado `isError` con texto JSON `{"error_code", "message", "retryable"}` (implementado en SPEC-012, `mcp/errors.py`). |
 | D-11 | Promover prácticas aprobadas a steerings | Pendiente | Fuera del MVP. |
 | D-12 | Herencia entre perfiles (`extends`) | Pendiente | Fuera del MVP. |
 | D-13 | Ubicación del catálogo personal | Pendiente | Lo decide el mantenedor. |
@@ -125,3 +127,5 @@ Pendiente de verificar:
 | D-22 | `PreToolUse` para `BLOCK` | Pendiente | Fuera del MVP. |
 | D-23 | Dónde se guarda la evidencia del trabajo antes de sanitizarla | Pendiente | Solo en esa máquina. |
 | D-24 | Alcance de la prueba de `BLOCK` | Pendiente | Una regla ficticia por cliente. |
+| D-25 | Resultados del procesador de eventos que cuentan para la idempotencia | **Aceptada** (Jorge, 2026-12-10) | SPEC-016: todos salvo `ERROR` reintentable, que no se guarda para que el reintento lo vuelva a procesar. |
+| D-26 | Error por datos inválidos en `customize_sdlc_workflow` | **Aceptada** (Jorge, 2026-12-10) | SPEC-016: `INVALID_ARGUMENT` con el campo y la posición, antes de la primera escritura. |

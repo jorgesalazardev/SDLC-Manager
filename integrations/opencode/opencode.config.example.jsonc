@@ -4,8 +4,14 @@
     "servers": {
       "sdlc-manager": {
         "type": "local",
-        "command": ["uv", "run", "--frozen", "sdlc-manager"],
-        "cwd": ".",
+        "command": [
+          "/ruta/absoluta/a/uv",
+          "run",
+          "--directory",
+          "/ruta/absoluta/a/SDLC-Manager",
+          "--frozen",
+          "sdlc-manager"
+        ],
         "codemode": false
       }
     }

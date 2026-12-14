@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +21,8 @@ def create_database_engine(database_url: str) -> Engine:
             database_url,
             connect_args={"check_same_thread": False},
             future=True,
+            # Los errores de SQLAlchemy no deben incluir los valores del evento en el log.
+            hide_parameters=True,
         )
 
         @event.listens_for(engine, "connect")
@@ -29,7 +32,7 @@ def create_database_engine(database_url: str) -> Engine:
             cursor.close()
 
         return engine
-    return create_engine(database_url, future=True)
+    return create_engine(database_url, future=True, hide_parameters=True)
 
 
 def create_session_factory(engine: Engine) -> sessionmaker[Session]:
@@ -40,8 +43,36 @@ def create_schema(engine: Engine) -> None:
     Base.metadata.create_all(engine)
 
 
+# Sesion ambiente de la unidad de trabajo activa, junto con la fabrica que la creo.
+# Solo la reutilizan los repositorios de esa misma fabrica (misma base de datos).
+_ambient: ContextVar[tuple[sessionmaker[Session], Session] | None] = ContextVar(
+    "sdlc_manager_ambient_session", default=None
+)
+
+
+def _ambient_session(factory: sessionmaker[Session]) -> Session | None:
+    current = _ambient.get()
+    if current is not None and current[0] is factory:
+        return current[1]
+    return None
+
+
 @contextmanager
 def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
+    ambient = _ambient_session(factory)
+    if ambient is not None:
+        # Dentro de una unidad de trabajo: flush para que las lecturas siguientes vean
+        # lo escrito (autoflush=False); confirmar o revertir es tarea de la unidad.
+        completed = False
+        try:
+            yield ambient
+            completed = True
+        finally:
+            # Solo si el bloque termino bien: si fallo, la unidad de trabajo revierte.
+            # En `finally` para que no dependa de como se reanude el generador.
+            if completed:
+                ambient.flush()
+        return
     session = factory()
     try:
         yield session
@@ -51,3 +82,27 @@ def session_scope(factory: sessionmaker[Session]) -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+class SqlAlchemyUnitOfWork:
+    """Abre una sesion por caso de uso y la publica como sesion ambiente."""
+
+    def __init__(self, factory: sessionmaker[Session]) -> None:
+        self.factory = factory
+
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        if _ambient_session(self.factory) is not None:
+            yield
+            return
+        session = self.factory()
+        token = _ambient.set((self.factory, session))
+        try:
+            yield
+            session.commit()
+        except BaseException:
+            session.rollback()
+            raise
+        finally:
+            _ambient.reset(token)
+            session.close()

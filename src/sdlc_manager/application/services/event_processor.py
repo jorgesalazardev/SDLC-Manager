@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -12,10 +13,13 @@ from ...domain.enums import EvaluationResult, EventProcessingStatus, SdlcEventTy
 from ...domain.models import AuditEntry, ProcessedEvent
 from ...domain.ports.context_readers import SddnxpContextReader
 from ...domain.ports.repositories import AuditRepository, EventRepository
+from ...domain.ports.unit_of_work import NullUnitOfWork, UnitOfWork
 from ...engines.experience_engine import ExperienceEngine
 from ..event_schemas import EventProcessingResult, SdlcEvent
 from .context_resolver import resolve_component
 from .sdlc_service import ApplicationError, SdlcService
+
+logger = logging.getLogger(__name__)
 
 
 class SdlcEventProcessor:
@@ -27,12 +31,14 @@ class SdlcEventProcessor:
         events: EventRepository,
         audits: AuditRepository,
         sddnxp_reader: SddnxpContextReader | None = None,
+        unit_of_work: UnitOfWork | None = None,
     ) -> None:
         self.service = service
         self.events = events
         self.audits = audits
         self.experience_engine = ExperienceEngine(service.experiences)
         self.sddnxp_reader = sddnxp_reader
+        self.unit_of_work: UnitOfWork = unit_of_work or NullUnitOfWork()
 
     def process_payload(self, payload: object) -> EventProcessingResult:
         try:
@@ -56,11 +62,20 @@ class SdlcEventProcessor:
                 update={"status": EventProcessingStatus.DUPLICATE}
             )
 
+        dispatched = False
         try:
-            result = self._dispatch(event)
-            if self.sddnxp_reader is not None:
-                result = result.model_copy(update={"sddnxp_context": self.sddnxp_reader.read()})
+            # Exito: despacho, evento y auditoria se confirman juntos. Si el despacho
+            # falla, su transaccion se revierte entera y el error se registra aparte.
+            with self.unit_of_work.transaction():
+                result = self._dispatch(event)
+                if self.sddnxp_reader is not None:
+                    result = result.model_copy(update={"sddnxp_context": self.sddnxp_reader.read()})
+                dispatched = True
+                self._persist(event, payload_hash, result)
+            return result
         except ApplicationError as error:
+            if dispatched:
+                raise
             result = self._result(
                 event.event_id,
                 EventProcessingStatus.ERROR,
@@ -68,7 +83,17 @@ class SdlcEventProcessor:
                 error_code="APPLICATION_ERROR",
                 retryable=False,
             )
+            persist_event = True
         except Exception:
+            if dispatched:
+                # Fallo al guardar el resultado: ya se revirtio todo; se propaga como antes.
+                raise
+            # Solo identificadores: el payload puede traer rutas o contexto del proyecto.
+            logger.exception(
+                "Error inesperado procesando el evento %s (%s)",
+                event.event_id,
+                event.event_type.value,
+            )
             result = self._result(
                 event.event_id,
                 EventProcessingStatus.ERROR,
@@ -76,8 +101,12 @@ class SdlcEventProcessor:
                 error_code="PROCESSING_ERROR",
                 retryable=True,
             )
+            # D-25: un ERROR reintentable no es definitivo; no se guarda para que el
+            # reintento vuelva a procesar el evento en vez de responder DUPLICATE.
+            persist_event = False
 
-        self._persist(event, payload_hash, result)
+        with self.unit_of_work.transaction():
+            self._persist(event, payload_hash, result, persist_event=persist_event)
         return result
 
     def _dispatch(self, event: SdlcEvent) -> EventProcessingResult:
@@ -300,15 +329,23 @@ class SdlcEventProcessor:
             raise ApplicationError(f"context.{key} debe ser una lista de textos")
         return value
 
-    def _persist(self, event: SdlcEvent, payload_hash: str, result: EventProcessingResult) -> None:
-        self.events.save(
-            ProcessedEvent(
-                event_id=event.event_id,
-                payload_hash=payload_hash,
-                status=result.status.value,
-                result=result.model_dump(mode="json"),
+    def _persist(
+        self,
+        event: SdlcEvent,
+        payload_hash: str,
+        result: EventProcessingResult,
+        *,
+        persist_event: bool = True,
+    ) -> None:
+        if persist_event:
+            self.events.save(
+                ProcessedEvent(
+                    event_id=event.event_id,
+                    payload_hash=payload_hash,
+                    status=result.status.value,
+                    result=result.model_dump(mode="json"),
+                )
             )
-        )
         self.audits.save(
             AuditEntry(
                 event_type="sdlc_event_processed",
@@ -359,22 +396,24 @@ class SdlcEventProcessor:
                 return EventProcessingResult.model_validate(previous.result).model_copy(
                     update={"status": EventProcessingStatus.DUPLICATE}
                 )
-            self.events.save(
-                ProcessedEvent(
-                    event_id=event_id,
-                    payload_hash=raw_hash,
-                    status=result.status.value,
-                    result=result.model_dump(mode="json"),
+            # Evento y auditoria se guardan juntos o no se guarda ninguno.
+            with self.unit_of_work.transaction():
+                self.events.save(
+                    ProcessedEvent(
+                        event_id=event_id,
+                        payload_hash=raw_hash,
+                        status=result.status.value,
+                        result=result.model_dump(mode="json"),
+                    )
                 )
-            )
-            self.audits.save(
-                AuditEntry(
-                    event_type="sdlc_event_processed",
-                    project_id=None,
-                    entity_id=str(event_id),
-                    details={"status": result.status.value, "error_code": result.error_code},
+                self.audits.save(
+                    AuditEntry(
+                        event_type="sdlc_event_processed",
+                        project_id=None,
+                        entity_id=str(event_id),
+                        details={"status": result.status.value, "error_code": result.error_code},
+                    )
                 )
-            )
         _ = error
         return result
 

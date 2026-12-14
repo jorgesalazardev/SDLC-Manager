@@ -1,8 +1,14 @@
 {
   "mcpServers": {
     "sdlc-manager": {
-      "command": "uv",
-      "args": ["run", "--frozen", "sdlc-manager"],
+      "command": "/ruta/absoluta/a/uv",
+      "args": [
+        "run",
+        "--directory",
+        "/ruta/absoluta/a/SDLC-Manager",
+        "--frozen",
+        "sdlc-manager"
+      ],
       "disabled": false
     }
   }

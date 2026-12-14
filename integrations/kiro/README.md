@@ -38,6 +38,60 @@ y `PromptSubmit`. Ambos son informativos. Para retirarlos:
 uv run sdlc-manager integrations uninstall kiro
 ```
 
+## Kiro Crew
+
+Validado manualmente en Kiro Crew 0.15.0 (2026-12-13).
+
+### Modo desarrollo (desde un clon local)
+
+La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+
+Use la configuración
+nativa de [`mcp.native.example.json`](mcp.native.example.json) con rutas
+absolutas.
+
+Checklist de registro:
+
+1. **Registro global.** Kiro Crew no carga los MCP definidos a nivel de
+   proyecto. Registre el servidor en `~/.kiro/settings/mcp.json` o desde el
+   panel **Personalizar → Servidores MCP**.
+2. **Solo la entrada.** Agregue únicamente `"sdlc-manager": { ... }` dentro del
+   `mcpServers` existente. Pegar el bloque completo `{"mcpServers": {...}}`
+   crea un servidor anidado llamado `mcpServers`; Crew lo registra como
+   `MCP probe failed [mcpServers]: no command configured` y lo mueve a
+   `~/.kiro/crew/mcp-quarantine.json`.
+3. **Ruta absoluta de `uv`.** Las aplicaciones de escritorio no heredan el
+   `PATH` de la terminal (`~/.local/bin`). Use la salida de `which uv`, por
+   ejemplo `/home/USUARIO/.local/bin/uv`. Si `command` queda como `uv` sin
+   resolver, el servidor no arranca.
+4. **`--directory`.** Incluya `--directory /ruta/absoluta/a/SDLC-Manager`;
+   Crew no lanza el proceso desde la raíz del repositorio.
+5. **Reinicio.** Después de editar la configuración, cierre Crew por completo y
+   vuelva a abrirlo.
+
+Solución de problemas:
+
+- **Aparece "Desactivado" y "Probar" no hace nada.** Crew mantiene su propia
+  copia en `~/.kiro/crew/mcp.json` con el flag `disabled`. Guardar el JSON en
+  el panel conserva el estado activado/desactivado. Actívelo desde el panel o,
+  con Crew cerrado, cambie `"disabled": false` en esa copia y vuelva a abrir
+  Crew.
+- **Logs (Linux).** `~/.config/kirocrew-desktop/logs/gateway-launch.log` y
+  `~/.kiro/crew/gateway.log`.
+- **Probar fuera del cliente.** El servidor ejecuta las migraciones al
+  arrancar. Desde cualquier directorio:
+
+  ```bash
+  printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}\n' | /ruta/absoluta/a/uv run --directory /ruta/absoluta/a/SDLC-Manager --frozen sdlc-manager
+  ```
+
+  La respuesta debe incluir `serverInfo` con el nombre `sdlc-manager`.
+- **Criterios de éxito en Crew.** El servidor aparece **En línea** con 21
+  herramientas. Un argumento inválido (por ejemplo un UUID como `"abc"`)
+  devuelve un error JSON con `error_code: INVALID_ARGUMENT`, `message` y
+  `retryable`. Kiro Crew antepone `MCP tool error:` al texto; ese prefijo lo
+  agrega el cliente.
+
 ## Hook instalado
 
 1. Crear o recuperar el proyecto local y usar su UUID en `--project-id`.

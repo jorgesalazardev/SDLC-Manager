@@ -34,7 +34,7 @@
 
 ## Notes
 
-- D-01 y D-02 están aceptadas; D-09 y D-10 siguen pendientes (`docs/vision.md`, sección 7).
+- D-01 y D-02 están aceptadas. D-10 quedó aceptada el 2026-12-10. D-09 sigue pendiente y se ejecuta en SPEC-016 (`docs/vision.md`, sección 7).
 - No se cambia el esquema SQLite ni se agregan herramientas.
 
 ## Task Dependency Graph

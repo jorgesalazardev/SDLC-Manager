@@ -35,6 +35,7 @@ from ...domain.ports.repositories import (
     UserStoryRepository,
     WorkflowRepository,
 )
+from ...domain.ports.unit_of_work import NullUnitOfWork, UnitOfWork
 from ...engines.evidence_engine import validate_evidence_reference
 from ...engines.experience_engine import ExperienceEngine
 from ...engines.policy_engine import PolicyEngine
@@ -85,6 +86,8 @@ class SdlcService:
         self.audits = audits
         self.default_workflow_id = default_workflow_id
         self.experience_engine = ExperienceEngine(experiences)
+        # NullUnitOfWork por defecto; el contenedor inyecta la unidad real tras construirlo.
+        self.unit_of_work: UnitOfWork = NullUnitOfWork()
 
     def create_project(self, name: str, description: str | None = None) -> Project:
         project = Project(
@@ -190,109 +193,110 @@ class SdlcService:
         gate: str,
         context: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        self._require_project(project_id)
-        story = self._require_story(project_id, user_story_id)
-        changed_files = (context or {}).get("changed_files", [])
-        event = (context or {}).get("event") or self._infer_event(gate, changed_files)
-        rule_context = self._story_context(story)
-        rule_context.update(context or {})
-        rule_context.update(
-            {
-                "project_id": str(project_id),
-                "user_story_id": str(user_story_id),
-                "event": event,
-                "stage": (context or {}).get("stage", gate),
-                "changed_files": changed_files,
-            }
-        )
-        project = self._require_project(project_id)
-        if project.workflow_id is None:
-            raise ApplicationError(
-                "El proyecto no tiene workflow asignado", ErrorCode.WORKFLOW_NOT_FOUND
+        with self.unit_of_work.transaction():
+            self._require_project(project_id)
+            story = self._require_story(project_id, user_story_id)
+            changed_files = (context or {}).get("changed_files", [])
+            event = (context or {}).get("event") or self._infer_event(gate, changed_files)
+            rule_context = self._story_context(story)
+            rule_context.update(context or {})
+            rule_context.update(
+                {
+                    "project_id": str(project_id),
+                    "user_story_id": str(user_story_id),
+                    "event": event,
+                    "stage": (context or {}).get("stage", gate),
+                    "changed_files": changed_files,
+                }
             )
-        workflow = self.workflows.get(project.workflow_id)
-        if workflow is None:
-            raise ApplicationError(
-                "El workflow del proyecto no existe", ErrorCode.WORKFLOW_NOT_FOUND
-            )
-        configured_gate = next(
-            (item for item in self.workflows.list_gates(workflow.id) if item.code == gate), None
-        )
-        if configured_gate is None:
-            raise ApplicationError("Gate no configurado en el workflow")
-        exceptions = self.workflows.list_exceptions(workflow.id)
-        rule_context["design_required"] = bool(rule_context.get("design_required", False))
-        evidence = self.evidences.list_for_story(project_id, user_story_id)
-        workflow_decision = self.workflow_engine.evaluate(
-            configured_gate,
-            rule_context,
-            evidence,
-            exceptions,
-        )
-        applicable = [
-            item
-            for item in self.policy_engine.applicable_rules(rule_context)
-            if item.rule.target_gate == gate
-        ]
-        evidence_by_policy = {
-            item.rule.id: {
-                evidence.evidence_type
-                for evidence in self.evidences.list_for_story_and_policy(
-                    project_id, user_story_id, item.rule.id
+            project = self._require_project(project_id)
+            if project.workflow_id is None:
+                raise ApplicationError(
+                    "El proyecto no tiene workflow asignado", ErrorCode.WORKFLOW_NOT_FOUND
                 )
-                if evidence.verification_status == EvidenceStatus.VERIFIED
+            workflow = self.workflows.get(project.workflow_id)
+            if workflow is None:
+                raise ApplicationError(
+                    "El workflow del proyecto no existe", ErrorCode.WORKFLOW_NOT_FOUND
+                )
+            configured_gate = next(
+                (item for item in self.workflows.list_gates(workflow.id) if item.code == gate), None
+            )
+            if configured_gate is None:
+                raise ApplicationError("Gate no configurado en el workflow")
+            exceptions = self.workflows.list_exceptions(workflow.id)
+            rule_context["design_required"] = bool(rule_context.get("design_required", False))
+            evidence = self.evidences.list_for_story(project_id, user_story_id)
+            workflow_decision = self.workflow_engine.evaluate(
+                configured_gate,
+                rule_context,
+                evidence,
+                exceptions,
+            )
+            applicable = [
+                item
+                for item in self.policy_engine.applicable_rules(rule_context)
+                if item.rule.target_gate == gate
+            ]
+            evidence_by_policy = {
+                item.rule.id: {
+                    evidence.evidence_type
+                    for evidence in self.evidences.list_for_story_and_policy(
+                        project_id, user_story_id, item.rule.id
+                    )
+                    if evidence.verification_status == EvidenceStatus.VERIFIED
+                }
+                for item in applicable
             }
-            for item in applicable
-        }
-        deduplicated_rules = {
-            item.rule.id
-            for item in applicable
-            if set(item.rule.workflow_checks).intersection(configured_gate.checks)
-        }
-        decision = self.policy_engine.evaluate_gate(
-            gate=gate,
-            context=rule_context,
-            evidence_by_policy=evidence_by_policy,
-            evaluation_id=uuid4(),
-            workflow_checks=set(configured_gate.checks),
-            skipped_rule_ids=deduplicated_rules,
-        )
-        decision = self._merge_decisions(workflow_decision, decision, deduplicated_rules)
-        evaluation = PolicyEvaluation(
-            id=decision.evaluation_id,
-            project_id=project_id,
-            user_story_id=user_story_id,
-            gate=gate,
-            triggered_rule_ids=decision.triggered_rules,
-            result=decision.result,
-            missing_evidence=decision.missing_evidence,
-            explanation=decision.explanation,
-            evaluated_at=datetime.now(UTC).replace(tzinfo=None),
-        )
-        self.evaluations.save(evaluation)
-        self._audit(
-            "gate_evaluated",
-            project_id,
-            str(decision.evaluation_id),
-            {
-                "user_story_id": str(user_story_id),
-                "gate": gate,
-                "result": decision.result.value,
-                "rule_ids": decision.triggered_rules,
-            },
-        )
-        if decision.result == EvaluationResult.BLOCK:
+            deduplicated_rules = {
+                item.rule.id
+                for item in applicable
+                if set(item.rule.workflow_checks).intersection(configured_gate.checks)
+            }
+            decision = self.policy_engine.evaluate_gate(
+                gate=gate,
+                context=rule_context,
+                evidence_by_policy=evidence_by_policy,
+                evaluation_id=uuid4(),
+                workflow_checks=set(configured_gate.checks),
+                skipped_rule_ids=deduplicated_rules,
+            )
+            decision = self._merge_decisions(workflow_decision, decision, deduplicated_rules)
+            evaluation = PolicyEvaluation(
+                id=decision.evaluation_id,
+                project_id=project_id,
+                user_story_id=user_story_id,
+                gate=gate,
+                triggered_rule_ids=decision.triggered_rules,
+                result=decision.result,
+                missing_evidence=decision.missing_evidence,
+                explanation=decision.explanation,
+                evaluated_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+            self.evaluations.save(evaluation)
             self._audit(
-                "gate_blocked",
+                "gate_evaluated",
                 project_id,
                 str(decision.evaluation_id),
                 {
                     "user_story_id": str(user_story_id),
                     "gate": gate,
+                    "result": decision.result.value,
                     "rule_ids": decision.triggered_rules,
                 },
             )
-        return self._decision_to_dict(decision)
+            if decision.result == EvaluationResult.BLOCK:
+                self._audit(
+                    "gate_blocked",
+                    project_id,
+                    str(decision.evaluation_id),
+                    {
+                        "user_story_id": str(user_story_id),
+                        "gate": gate,
+                        "rule_ids": decision.triggered_rules,
+                    },
+                )
+            return self._decision_to_dict(decision)
 
     def register_experience(self, **data: Any) -> EngineeringExperience:
         experience = EngineeringExperience(
@@ -389,59 +393,61 @@ class SdlcService:
         evidence_type: str,
         reference: str,
     ) -> Evidence:
-        self._require_project(project_id)
-        self._require_story(project_id, user_story_id)
-        validate_evidence_reference(reference)
-        evidence = Evidence(
-            id=uuid4(),
-            project_id=project_id,
-            user_story_id=user_story_id,
-            policy_id=policy_id,
-            evidence_type=evidence_type,
-            reference=reference,
-            verification_status=EvidenceStatus.PENDING,
-            verified_by=None,
-            verified_at=None,
-        )
-        saved = self.evidences.save(evidence)
-        self._audit(
-            "evidence_registered",
-            project_id,
-            str(saved.id),
-            {
-                "user_story_id": str(user_story_id),
-                "policy_id": policy_id,
-                "status": saved.verification_status.value,
-            },
-        )
-        return saved
+        with self.unit_of_work.transaction():
+            self._require_project(project_id)
+            self._require_story(project_id, user_story_id)
+            validate_evidence_reference(reference)
+            evidence = Evidence(
+                id=uuid4(),
+                project_id=project_id,
+                user_story_id=user_story_id,
+                policy_id=policy_id,
+                evidence_type=evidence_type,
+                reference=reference,
+                verification_status=EvidenceStatus.PENDING,
+                verified_by=None,
+                verified_at=None,
+            )
+            saved = self.evidences.save(evidence)
+            self._audit(
+                "evidence_registered",
+                project_id,
+                str(saved.id),
+                {
+                    "user_story_id": str(user_story_id),
+                    "policy_id": policy_id,
+                    "status": saved.verification_status.value,
+                },
+            )
+            return saved
 
     def verify_evidence(
         self, project_id: UUID, evidence_id: UUID, verified_by: str, approved: bool = True
     ) -> Evidence:
-        evidence = self.evidences.get_for_project(project_id, evidence_id)
-        if evidence is None:
-            raise ApplicationError("Evidencia no encontrada en el proyecto")
-        status = EvidenceStatus.VERIFIED if approved else EvidenceStatus.REJECTED
-        saved = self.evidences.save(
-            replace(
-                evidence,
-                verification_status=status,
-                verified_by=verified_by,
-                verified_at=datetime.now(UTC).replace(tzinfo=None),
+        with self.unit_of_work.transaction():
+            evidence = self.evidences.get_for_project(project_id, evidence_id)
+            if evidence is None:
+                raise ApplicationError("Evidencia no encontrada en el proyecto")
+            status = EvidenceStatus.VERIFIED if approved else EvidenceStatus.REJECTED
+            saved = self.evidences.save(
+                replace(
+                    evidence,
+                    verification_status=status,
+                    verified_by=verified_by,
+                    verified_at=datetime.now(UTC).replace(tzinfo=None),
+                )
             )
-        )
-        self._audit(
-            "evidence_status_changed",
-            project_id,
-            str(evidence.id),
-            {
-                "user_story_id": str(evidence.user_story_id),
-                "policy_id": evidence.policy_id,
-                "status": saved.verification_status.value,
-            },
-        )
-        return saved
+            self._audit(
+                "evidence_status_changed",
+                project_id,
+                str(evidence.id),
+                {
+                    "user_story_id": str(evidence.user_story_id),
+                    "policy_id": evidence.policy_id,
+                    "status": saved.verification_status.value,
+                },
+            )
+            return saved
 
     def analyze_user_story(self, project_id: UUID, user_story_id: UUID) -> dict[str, Any]:
         story = self._require_story(project_id, user_story_id)
