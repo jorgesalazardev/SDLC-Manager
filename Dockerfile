@@ -24,7 +24,7 @@ ENV VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/app/src \
     PYTHONUNBUFFERED=1 \
-    SDLC_MANAGER_DATABASE_URL=sqlite:////app/data/sdlc_manager.db \
+    SDLC_MANAGER_DATA_DIR=/app/data \
     SDLC_MANAGER_POLICY_PATHS='["/app/knowledge/rules"]' \
     SDLC_MANAGER_AUTO_MIGRATE=true
 

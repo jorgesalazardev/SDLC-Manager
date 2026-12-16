@@ -1,0 +1,12 @@
+id: java-quarkus-gitlab
+name: Backend Java con Quarkus
+version: "1.0.0"
+status: approved
+language: { name: java, version: "21" }
+frameworks: [quarkus, hibernate-orm-panache]
+build: maven
+testing: [junit5, testcontainers]
+ci: gitlab-ci
+cloud: aws
+preferences: [Preferir inyección por constructor.]
+avoid: [Evitar inyección por campo.]

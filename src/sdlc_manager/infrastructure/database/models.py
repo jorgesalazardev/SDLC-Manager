@@ -231,3 +231,13 @@ class PracticeRecord(Base):
     approved_at: Mapped[datetime | None] = mapped_column("FAPROBACION", DateTime)
     created_at: Mapped[datetime] = mapped_column("FCREACION", DateTime, nullable=False)
     updated_at: Mapped[datetime] = mapped_column("FACTUALIZACION", DateTime, nullable=False)
+
+
+class StorageRealmRecord(Base):
+    """Marca de ambito de la base: una sola fila (D-39)."""
+
+    __tablename__ = "TAMBITOALMACEN"
+
+    id: Mapped[int] = mapped_column("CAMBITO", Integer, primary_key=True)
+    identity: Mapped[str] = mapped_column("IDENTIDAD", String(200), nullable=False)
+    claimed_at: Mapped[datetime] = mapped_column("FRECLAMO", DateTime, nullable=False)

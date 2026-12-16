@@ -29,6 +29,7 @@ La épica coordina SPEC-012 a SPEC-017. Sus tareas son de planificación; el có
   - _Depende de: 2b_
 
 - [ ] 3. Ejecutar SPEC-013 (catálogo) y SPEC-014 (`get_task_context`)
+  - SPEC-013 implementada el 2026-12-16 (rama `feat/spec-013-catalog`); SPEC-014 pendiente.
   - _Requerimiento: Requirement 1, Requirement 2, Requirement 4_
   - _Capa: Dominio / Aplicación / MCP_
   - _Depende de: 2c_

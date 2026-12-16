@@ -73,7 +73,8 @@ def test_wheel_runs_with_uvx_from_empty_directory(tmp_path: Path) -> None:
         cwd=workdir,
         env=environment,
     )
-    assert process.stdin is not None and process.stdout is not None
+    assert process.stdin is not None
+    assert process.stdout is not None
     responses: dict[int, dict] = {}
     try:
         # Un mensaje a la vez: al cerrar stdin el servidor termina sin esperar llamadas en curso.

@@ -11,22 +11,24 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .models import Base
 
+SQLITE_FILE_PREFIX = "sqlite:///"
+
 
 def ensure_sqlite_directory(database_url: str) -> None:
     """Crea la carpeta de una base SQLite en archivo.
 
     Una carpeta nueva se crea con 0700 (solo el usuario); una existente no se modifica.
     """
-    if not database_url.startswith("sqlite:///"):
+    if not database_url.startswith(SQLITE_FILE_PREFIX):
         return
-    raw_path = database_url.removeprefix("sqlite:///").split("?", 1)[0]
+    raw_path = database_url.removeprefix(SQLITE_FILE_PREFIX).split("?", 1)[0]
     if raw_path in {":memory:", ""}:
         return
     Path(raw_path).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
 
 
 def create_database_engine(database_url: str) -> Engine:
-    if database_url.startswith("sqlite:///"):
+    if database_url.startswith(SQLITE_FILE_PREFIX):
         ensure_sqlite_directory(database_url)
         engine = create_engine(
             database_url,

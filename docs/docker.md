@@ -25,7 +25,7 @@ El proceso ejecuta `alembic upgrade head`, instala de forma idempotente la plant
 
 | Variable | Valor predeterminado |
 | --- | --- |
-| `SDLC_MANAGER_DATABASE_URL` | `sqlite:////app/data/sdlc_manager.db` en Docker |
+| `SDLC_MANAGER_DATA_DIR` | `/app/data` en Docker: sin catálogo, `/app/data/sdlc_manager.db`; con catálogo, la subcarpeta del ámbito. `SDLC_MANAGER_DATABASE_URL` queda para una elección explícita del operador (D-39) |
 | `SDLC_MANAGER_POLICY_PATHS` | `['/app/knowledge/rules']` |
 | `SDLC_MANAGER_AUTO_MIGRATE` | `true` |
 

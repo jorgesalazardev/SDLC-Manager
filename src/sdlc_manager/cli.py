@@ -12,8 +12,10 @@ from typing import Any, BinaryIO, TextIO, cast
 from .application.event_schemas import EventProcessingResult
 from .config import get_settings
 from .domain.enums import EvaluationResult, EventProcessingStatus
+from .domain.errors import SdlcError
+from .infrastructure.catalog.binding import bind_profile
+from .infrastructure.catalog.loader import CatalogLoader, CatalogLoadError
 from .infrastructure.container import build_container
-from .infrastructure.database.migrations import run_migrations
 from .infrastructure.integrations.installer import IntegrationError, IntegrationInstaller
 
 MAX_STDIN_BYTES = 1024 * 1024
@@ -43,6 +45,8 @@ def run_cli(
         return _run_integrations(args, stdout, stderr)
     if args.command == "hook":
         return _run_hook(args)
+    if args.command == "catalog":
+        return _run_catalog(args, stdout, stderr)
     if not args.stdin:
         return _write_result(
             _result(
@@ -59,10 +63,15 @@ def run_cli(
 
     try:
         settings = get_settings()
-        if settings.auto_migrate:
-            run_migrations(settings)
-        container = build_container(settings, initialize_schema=False)
+        # Catalogo y marca de ambito antes de migrar o escribir (D-39).
+        container = build_container(
+            settings, initialize_schema=False, migrate=settings.auto_migrate
+        )
         result = container.event_processor.process_payload(payload)
+    except SdlcError as error:
+        # Rechazo esperado (p. ej. STORAGE_REALM_MISMATCH): codigo estable, sin traza.
+        stderr.write(f"sdlc-manager: almacenamiento rechazado: {error.message}\n")
+        result = _result(EventProcessingStatus.ERROR, error.message, error.code.value)
     except Exception:
         stderr.write("sdlc-manager: no fue posible inicializar el almacenamiento local\n")
         result = _result(
@@ -112,6 +121,54 @@ def _run_integrations(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) 
         return _write_integration_result(result, stdout, 40)
 
 
+def _run_catalog(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    settings = get_settings()
+    project_root = (
+        Path(args.project_root).expanduser().resolve()
+        if args.catalog_command == "bind"
+        else settings.project_root
+    )
+    # project: se resuelve contra el proyecto destino, el mismo donde se guarda (D-40).
+    settings = settings.model_copy(update={"project_root": project_root})
+    try:
+        # Mismas reglas que SDLC_MANAGER_CATALOG_PATHS: absolutas, builtin: o project:.
+        paths = settings.resolved_catalog_paths(args.catalog_path or None)
+        catalog = CatalogLoader(paths).load()
+        if args.catalog_command == "bind":
+            binding = bind_profile(project_root, catalog, args.profile)
+            result = _catalog_result("bound", binding=binding)
+        else:
+            result = _catalog_result(
+                "valid",
+                realm=catalog.realm.model_dump(mode="json") if catalog.realm else None,
+                catalogs=list(catalog.catalog_ids),
+                profiles=len(catalog.profiles),
+                steerings=len(catalog.steerings),
+                skills=len(catalog.skills),
+                skills_without_status=sum(
+                    1 for item in catalog.skills.values() if item.status is None
+                ),
+            )
+    except OSError:
+        # Sin la ruta ni la traza: solo un mensaje estable.
+        stderr.write("sdlc-manager: catalogo rechazado: error de sistema de archivos\n")
+        result = _catalog_result(
+            "rejected", error_code="CATALOG_IO_ERROR", explanation="Error de sistema de archivos"
+        )
+        return _write_integration_result(result, stdout, int(CliExitCode.REJECTED))
+    except SdlcError as error:
+        stderr.write(f"sdlc-manager: catalogo rechazado: {error.message}\n")
+        result = _catalog_result("rejected", error_code=error.code.value, explanation=error.message)
+        if isinstance(error, CatalogLoadError):
+            result["errors"] = [item.as_dict() for item in error.errors]
+        return _write_integration_result(result, stdout, int(CliExitCode.REJECTED))
+    return _write_integration_result(result, stdout, int(CliExitCode.INFO))
+
+
+def _catalog_result(status: str, **fields: object) -> dict[str, object]:
+    return {"status": status, **fields}
+
+
 def _write_integration_result(result: dict[str, object], stdout: TextIO, code: int) -> int:
     stdout.write(
         json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
@@ -157,6 +214,7 @@ def _build_parser() -> argparse.ArgumentParser:
         command.add_argument("--scope", choices=("project", "user"), default="project")
         command.add_argument("--project-id")
         command.add_argument("--project-root")
+    _add_catalog_parser(commands)
     init = commands.add_parser(
         "init", help="Instala la integracion automatica de un proveedor en el proyecto"
     )
@@ -174,6 +232,22 @@ def _build_parser() -> argparse.ArgumentParser:
     status.add_argument("--project-id")
     status.add_argument("--project-root")
     return parser
+
+
+def _add_catalog_parser(commands: Any) -> None:
+    catalog = commands.add_parser("catalog", help="Valida el catalogo y vincula perfiles")
+    catalog_commands = catalog.add_subparsers(dest="catalog_command", required=True)
+    validate = catalog_commands.add_parser("validate", help="Valida el catalogo activo")
+    bind = catalog_commands.add_parser("bind", help="Vincula el proyecto a un perfil")
+    bind.add_argument("--project-root", default=".")
+    bind.add_argument("--profile", required=True)
+    for command in (validate, bind):
+        command.add_argument(
+            "--catalog-path",
+            action="append",
+            default=[],
+            help="Raiz del catalogo; reemplaza SDLC_MANAGER_CATALOG_PATHS (repetible)",
+        )
 
 
 def _run_hook(args: argparse.Namespace) -> int:

@@ -6,15 +6,19 @@ from ..application.services.event_processor import SdlcEventProcessor
 from ..application.services.sdlc_service import SdlcService
 from ..application.services.workflow_service import WorkflowService
 from ..config import Settings
+from ..domain.catalog import Catalog, storage_identity
 from ..engines.policy_engine import PolicyEngine
 from ..engines.practice_engine import PracticeEngine
 from ..engines.workflow_engine import WorkflowEngine
+from .catalog.loader import CatalogLoader
 from .database.db import (
     SqlAlchemyUnitOfWork,
     create_database_engine,
     create_schema,
     create_session_factory,
 )
+from .database.migrations import run_migrations
+from .database.realm_guard import claim_storage_realm
 from .policy_loader.loader import PolicyLoader
 from .repositories.sqlalchemy_repositories import (
     SqlAlchemyAuditRepository,
@@ -39,11 +43,25 @@ class ApplicationContainer:
     workflow_service: WorkflowService
     workflow_engine: WorkflowEngine
     event_processor: SdlcEventProcessor
+    catalog: Catalog
 
 
-def build_container(settings: Settings, initialize_schema: bool = True) -> ApplicationContainer:
-    engine = create_database_engine(settings.database_url)
-    if initialize_schema:
+def build_container(
+    settings: Settings, initialize_schema: bool = True, migrate: bool = False
+) -> ApplicationContainer:
+    """Arma la aplicacion: catalogo, marca de ambito, migraciones y servicios.
+
+    El orden es parte del contrato (D-39): un catalogo invalido o mezclado no arranca, y
+    la marca de ambito de la base se comprueba antes de migrar o escribir.
+    """
+    catalog = CatalogLoader(settings.resolved_catalog_paths()).load()
+    identity = storage_identity(catalog.realm)
+    database_url = settings.database_url_for(catalog.realm)
+    engine = create_database_engine(database_url)
+    claim_storage_realm(engine, identity)
+    if migrate:
+        run_migrations(settings, database_url, identity)
+    elif initialize_schema:
         create_schema(engine)
     factory = create_session_factory(engine)
     unit_of_work = SqlAlchemyUnitOfWork(factory)
@@ -88,4 +106,5 @@ def build_container(settings: Settings, initialize_schema: bool = True) -> Appli
             SddnxpReader(settings.project_root),
             unit_of_work,
         ),
+        catalog=catalog,
     )

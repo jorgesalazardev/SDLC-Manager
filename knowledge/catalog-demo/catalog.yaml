@@ -1,0 +1,4 @@
+# Catalogo de ejemplo ficticio (SPEC-013). No contiene contenido de ninguna organizacion.
+id: demo-personal
+kind: personal
+version: "1.0.0"
