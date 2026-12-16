@@ -129,3 +129,9 @@ Pendiente de verificar:
 | D-24 | Alcance de la prueba de `BLOCK` | Pendiente | Una regla ficticia por cliente. |
 | D-25 | Resultados del procesador de eventos que cuentan para la idempotencia | **Aceptada** (Jorge, 2026-12-10) | SPEC-016: todos salvo `ERROR` reintentable, que no se guarda para que el reintento lo vuelva a procesar. |
 | D-26 | Error por datos inválidos en `customize_sdlc_workflow` | **Aceptada** (Jorge, 2026-12-10) | SPEC-016: `INVALID_ARGUMENT` con el campo y la posición, antes de la primera escritura. |
+| D-27 | Etiqueta git de la distribución con `uvx` (fase 1) | Pendiente | SPEC-017: crear `v0.1.0` tras el merge; hoy no hay etiquetas. |
+| D-28 | Base existente del modo desarrollo (`<clon>/data`) | Pendiente | SPEC-017: sin migración automática; copiarla o usar `SDLC_MANAGER_DATABASE_URL`. |
+| D-29 | Escribir la copia propia de Kiro Crew (`~/.kiro/crew/mcp.json`) | Pendiente | SPEC-017: recomendado no; solo advertir. |
+| D-30 | Publicar en PyPI (`uvx sdlc-manager@latest`) | Pendiente | SPEC-017 fase 2: requiere D-04 y D-31; Trusted Publishing. |
+| D-31 | Paquete `integrations` en la raíz de `site-packages` | Pendiente | SPEC-017: moverlo dentro de `sdlc_manager` antes de PyPI. |
+| D-32 | Prueba de distribución con `uvx` en CI | Pendiente | SPEC-017: recomendado como job aparte. |

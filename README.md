@@ -50,20 +50,35 @@ La lógica de negocio se ejecuta desde servicios Python independientes del trans
 
 ## Requisitos
 
-- Python 3.12 o superior.
-- `uv`.
+- [`uv`](https://docs.astral.sh/uv/) (incluye `uvx`). `uv` descarga Python 3.12 si hace falta.
+- `git`, para instalar desde GitHub.
 - Docker, únicamente para la ejecución contenedorizada.
 
-## Inicio rápido
+## Inicio rápido (recomendado: `uvx`, sin clonar)
 
 SDLC Manager usa transporte MCP `stdio`. Por eso, **no se inicia como un
 servicio permanente ni requiere un puerto**: el cliente MCP inicia el proceso
 cuando necesita utilizarlo y lo finaliza al cerrar la sesión.
 
+Igual que los servidores MCP de AWS, se ejecuta con `uvx` directamente desde
+el repositorio, fijando una versión (SPEC-017):
+
+```bash
+uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager
+```
+
+`uvx` crea un entorno aislado y lo guarda en su caché: la primera ejecución
+descarga y construye el paquete; las siguientes arrancan desde la caché. Las
+políticas, la plantilla SDLC y las migraciones viajan dentro del paquete, y la
+base SQLite se crea y migra sola en el directorio de datos del usuario (ver
+[Datos locales](#datos-locales)).
+
 El flujo mínimo es:
 
-1. Instalar el proyecto con `uv` o construir la imagen Docker.
-2. Configurar SDLC Manager en el cliente MCP.
+1. Instalar `uv` y obtener la ruta absoluta de `uvx` con `which uvx` (por
+   ejemplo `/home/USUARIO/.local/bin/uvx`).
+2. Configurar SDLC Manager en el cliente MCP (ver [Configuración MCP](#configuración-mcp))
+   o dejar que lo haga `sdlc-manager integrations install`.
 3. Reiniciar o recargar el cliente.
 4. Confirmar que el cliente descubra `health_check` y las demás herramientas.
 5. Invocar las herramientas desde el cliente. Las políticas no se ejecutan por
@@ -73,40 +88,46 @@ La configuración MCP tampoco activa eventos automáticamente. Para activación
 automática se requiere un Hook, plugin o script que invoque el CLI; esas
 capacidades se documentan por cliente en [integrations/](integrations/).
 
-## Directorio de ejecución
+Para actualizar, cambie la etiqueta (`@v0.1.0`) por la nueva versión y vuelva a
+ejecutar `integrations install`; la entrada anterior de SDLC Manager se
+reemplaza con respaldo. La publicación en PyPI (`uvx sdlc-manager@latest`) es
+una fase posterior (decisión D-30).
 
-Los comandos de instalación nativa, migraciones, construcción Docker y
-Docker Compose deben ejecutarse desde la raíz del repositorio, es decir, desde
-el directorio que contiene `pyproject.toml`, `Dockerfile`, `alembic.ini` y
-`knowledge/`:
+## Datos locales
+
+| Plataforma | Base SQLite predeterminada |
+|---|---|
+| Linux | `$XDG_DATA_HOME/sdlc-manager/sdlc_manager.db` o `~/.local/share/sdlc-manager/sdlc_manager.db` |
+| macOS | `~/Library/Application Support/sdlc-manager/sdlc_manager.db` |
+| Windows | `%LOCALAPPDATA%\sdlc-manager\sdlc_manager.db` |
+
+- `SDLC_MANAGER_DATA_DIR` cambia la carpeta; `SDLC_MANAGER_DATABASE_URL` define la
+  URL completa y tiene prioridad.
+- Si la carpeta no existe, se crea con permisos solo para el usuario (`0700`); las
+  migraciones se aplican al arrancar (`SDLC_MANAGER_AUTO_MIGRATE=true`).
+  Use una ruta absoluta en `SDLC_MANAGER_DATA_DIR`; una relativa se resuelve
+  contra el directorio desde el que arranca el proceso.
+- La ubicación ya no depende del directorio desde el que el cliente lanza el
+  proceso. Si usaba el modo desarrollo anterior, su base está en
+  `<clon>/data/sdlc_manager.db`: cópiela a la carpeta nueva o apunte
+  `SDLC_MANAGER_DATABASE_URL` a ella. No hay migración automática (D-28).
+
+## Modo desarrollo (desde un clon)
+
+Para trabajar en el código de SDLC Manager. Los comandos se ejecutan desde la
+raíz del repositorio (la carpeta que contiene `pyproject.toml`):
 
 ```bash
-cd /ruta/al/SDLC-Manager
-```
-
-En los ejemplos siguientes, mantenga abierta esa terminal ubicada en la raíz.
-El cliente MCP también debe iniciar el servidor con esa raíz como directorio
-de trabajo cuando se use la configuración nativa, porque allí se encuentran el
-archivo `.env`, las migraciones y los paquetes de conocimiento.
-
-## Instalación nativa
-
-Requiere Python 3.12 o superior y `uv`.
-
-```bash
-git clone <URL_DEL_REPOSITORIO>
+git clone https://github.com/jorgesalazardev/SDLC-Manager.git
 cd SDLC-Manager
 uv sync --frozen
-cp .env.example .env
-mkdir -p data
-uv run alembic upgrade head
+uv run alembic upgrade head   # opcional: el servidor migra al arrancar
 ```
 
-La instalación crea únicamente el esquema y la plantilla SDLC predeterminada.
-La memoria, los proyectos, las historias y las evidencias comienzan vacíos.
-
-Después de instalar, **no es necesario dejar este comando corriendo**. Configure
-el cliente MCP con el comando nativo indicado en [Configuración MCP](#configuración-mcp).
+`alembic` usa la misma base que el servidor. La instalación crea únicamente el
+esquema y la plantilla SDLC predeterminada; la memoria, los proyectos, las
+historias y las evidencias comienzan vacíos. Un `.env` (ver `.env.example`) en el
+directorio de trabajo puede definir las variables `SDLC_MANAGER_*`.
 
 Para una comprobación manual del servidor:
 
@@ -141,16 +162,16 @@ No ejecute ese comando en segundo plano para conectarlo al cliente; el cliente
 debe administrarlo como un proceso `stdio`. La ejecución manual anterior sirve
 únicamente para diagnóstico.
 
-El directorio de datos predeterminado es `./data`. Se puede cambiar mediante `SDLC_MANAGER_DATABASE_URL`.
+En Docker la base vive en el volumen (`/app/data/sdlc_manager.db`, definido con `SDLC_MANAGER_DATABASE_URL`).
 
-Para procesar un evento desde un Hook, script o pipeline en una instalación
-nativa, ejecute desde la raíz del repositorio:
+Para procesar un evento desde un Hook, script o pipeline:
 
 ```bash
 printf '%s\n' '{"event_id":"22222222-2222-4222-8222-222222222222","event_type":"session_started","source_client":"pipeline","timestamp":"2026-11-15T00:00:00Z","context":{}}' \
-  | uv run sdlc-manager event process --stdin
+  | uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager event process --stdin
 ```
 
+En modo desarrollo, el mismo comando funciona con `uv run sdlc-manager event process --stdin`.
 El CLI escribe la respuesta JSON en `stdout` y los logs en `stderr`. Sus códigos de salida están documentados en [docs/universal-cli-validation.md](docs/universal-cli-validation.md).
 
 Para procesar el mismo evento usando Docker, puede ejecutar el comando desde
@@ -174,14 +195,44 @@ Consulta [docs/docker.md](docs/docker.md) para persistencia y migraciones.
 ## Configuración MCP
 
 Elija **una** de estas modalidades y configure el cliente que utilice. No
-configure simultáneamente el proceso nativo y Docker para el mismo cliente.
+configure simultáneamente dos modalidades para el mismo cliente.
+
+### Configuración con `uvx` (recomendada)
+
+```json
+{
+  "mcpServers": {
+    "sdlc-manager": {
+      "command": "/ruta/absoluta/a/uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0",
+        "sdlc-manager"
+      ],
+      "disabled": false
+    }
+  }
+}
+```
+
+- `/ruta/absoluta/a/uvx` es la salida de `which uvx`. Use la ruta absoluta: las
+  aplicaciones de escritorio (Kiro Crew, Claude Desktop) no heredan el `PATH`
+  del shell y no encuentran `~/.local/bin`.
+- No hace falta `--directory` ni clonar el repositorio: los recursos van en el
+  paquete y la base está en el directorio de datos del usuario.
+- Si el archivo ya tiene un `mcpServers`, agregue solo la entrada
+  `"sdlc-manager": { ... }`; no pegue el bloque completo dentro de él.
+- `sdlc-manager integrations install <proveedor>` escribe esta entrada por usted,
+  con el mismo origen con el que ejecutó `uvx` (ver
+  [Activación contextual e integraciones](#activación-contextual-e-integraciones)).
+
+El ejemplo completo está en
+[integrations/kiro/mcp.uvx.example.json](integrations/kiro/mcp.uvx.example.json).
+Para Kiro Crew, vea [Kiro Crew](integrations/kiro/README.md#kiro-crew).
 
 ### Configuración nativa: modo desarrollo (desde un clon local)
 
-La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
-
-Use esta configuración cuando `uv` y el repositorio estén disponibles en la
-computadora donde corre el cliente:
+Para probar cambios sin publicar una versión. Requiere el clon y `uv`:
 
 ```json
 {
@@ -201,20 +252,14 @@ computadora donde corre el cliente:
 }
 ```
 
-- Reemplace los placeholders por rutas absolutas: `/ruta/absoluta/a/uv` es la
-  salida de `which uv` (por ejemplo `/home/USUARIO/.local/bin/uv`) y
-  `/ruta/absoluta/a/SDLC-Manager` es la raíz del repositorio clonado.
+- `/ruta/absoluta/a/uv` es la salida de `which uv` y
+  `/ruta/absoluta/a/SDLC-Manager` es la raíz del clon.
 - `--directory` es necesario porque el cliente no lanza el proceso desde la
-  raíz del repositorio. Sin él, `uv` no encuentra el proyecto y la base SQLite
-  (`./data/sdlc_manager.db`) se resuelve en otro directorio.
-- La ruta absoluta de `uv` evita depender del `PATH`: las aplicaciones de
-  escritorio no siempre incluyen `~/.local/bin`.
-- Si el archivo ya tiene un `mcpServers`, agregue solo la entrada
-  `"sdlc-manager": { ... }`; no pegue el bloque completo dentro de él.
+  raíz del repositorio y `uv` debe encontrar el proyecto. La base ya no depende
+  del directorio de trabajo (ver [Datos locales](#datos-locales)).
 
 El ejemplo completo está en
 [integrations/kiro/mcp.native.example.json](integrations/kiro/mcp.native.example.json).
-Para Kiro Crew, vea [Kiro Crew](integrations/kiro/README.md#kiro-crew).
 
 ### Configuración Docker
 
@@ -255,35 +300,55 @@ cuándo llamar cada herramienta.
 
 ### Activación contextual e integraciones
 
-Desde la raíz del repositorio de SDLC Manager se puede revisar e instalar una
-integración para otro proyecto sin modificar perfiles globales:
+El instalador revisa e instala una integración para un proyecto. Con `uvx`:
 
 ```bash
-uv run sdlc-manager integrations list
-uv run sdlc-manager integrations plan kiro claude-code --project-root /ruta/al/proyecto
-uv run sdlc-manager integrations install kiro --project-root /ruta/al/proyecto --project-id UUID_DEL_PROYECTO
-uv run sdlc-manager integrations status --project-root /ruta/al/proyecto
+SDLC="uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager"
+$SDLC integrations list --project-root /ruta/al/proyecto
+$SDLC integrations plan kiro claude-code --project-root /ruta/al/proyecto
+$SDLC integrations install kiro --project-root /ruta/al/proyecto --project-id UUID_DEL_PROYECTO
+$SDLC integrations status --project-root /ruta/al/proyecto
 ```
+
+En modo desarrollo, reemplace `$SDLC` por `uv run sdlc-manager` desde la raíz del clon.
+
+El comando que el instalador escribe en la configuración MCP y en los hooks
+depende de cómo se ejecutó (SPEC-017):
+
+- Desde `uvx` (o un wheel): `/ruta/absoluta/a/uvx --from <mismo origen> sdlc-manager`.
+  El origen sale de los metadatos de instalación (PEP 610): una etiqueta git, un
+  commit, un wheel local o `sdlc-manager==<versión>`. Nunca incluye credenciales.
+- Desde un clon: `/ruta/absoluta/a/uv --project <clon> run --frozen sdlc-manager`.
 
 Para instalar la superficie automatica completa de un proveedor en un
 proyecto, revisar primero el plan y luego usar:
 
 ```bash
-uv run sdlc-manager init codex \
+$SDLC init codex \
   --project-root /ruta/al/proyecto \
   --project-id UUID_DEL_PROYECTO
 ```
 
-`init` configura MCP y hooks o plugins del proveedor en alcance de proyecto;
-no modifica perfiles globales. MCP expone herramientas, mientras los hooks y
-plugins invocan el CLI para entregar recomendaciones automaticamente.
+`init` configura MCP y hooks o plugins del proveedor en alcance de proyecto.
+Excepción: **Kiro** registra el servidor MCP en la configuración global
+`~/.kiro/settings/mcp.json`, porque Kiro Crew no carga servidores de proyecto y
+el servidor no depende del proyecto; el hook sigue siendo del proyecto. Si
+existe una entrada `sdlc-manager` en `<proyecto>/.kiro/settings/mcp.json` o en la
+copia propia de Crew (`~/.kiro/crew/mcp.json`), el instalador lo advierte y no
+toca esos archivos. MCP expone herramientas, mientras los hooks y plugins
+invocan el CLI para entregar recomendaciones automaticamente.
 
 El instalador crea únicamente recursos propios de SDLC Manager, conserva las
 entradas ajenas, genera backups cuando modifica archivos y permite retirar
-selectivamente una integración:
+selectivamente una integración. Una entrada `sdlc-manager` escrita por otra
+versión (por ejemplo la del modo desarrollo) se actualiza conservando claves
+como `autoApprove` y el estado `disabled`; los hooks propios de Claude Code
+también se actualizan; una entrada con ese nombre que no lance SDLC Manager se
+rechaza.
 
 ```bash
-uv run sdlc-manager integrations uninstall kiro --project-root /ruta/al/proyecto
+$SDLC integrations uninstall kiro --project-root /ruta/al/proyecto
+$SDLC integrations uninstall kiro --scope user   # retira también la entrada MCP global
 ```
 
 La activación depende del mecanismo real del proveedor. El servidor MCP no se
@@ -310,6 +375,8 @@ uv run ruff format --check .
 uv run mypy src
 ```
 
+La prueba de distribución (wheel más `uvx` real) es opcional: `SDLC_MANAGER_RUN_DIST_TESTS=1 uv run pytest tests/integration/test_distribution_uvx.py`.
+
 La suite cubre el motor de políticas, persistencia SQLite, aislamiento por proyecto, ciclo de evidencias, memoria de experiencias e invocaciones MCP en memoria y por `stdio`.
 
 ## Documentación
@@ -325,6 +392,7 @@ La suite cubre el motor de políticas, persistencia SQLite, aislamiento por proy
 - [CI con GitHub Actions](docs/ci.md)
 - [Roadmap](docs/roadmap.md)
 - [Spec de arquitectura de conocimiento](.sdd/specs/knowledge-architecture/requirements.md)
+- [Spec de distribución con uvx (SPEC-017)](.sdd/specs/uvx-distribution/requirements.md)
 - [AGENTS.md](AGENTS.md)
 
 ## Limitaciones del MVP

@@ -177,14 +177,19 @@ def test_hook_output_is_visible_and_keeps_json_stdout(tmp_path: Path) -> None:
 
 
 def test_installer_is_additive_idempotent_and_selective(tmp_path: Path) -> None:
-    config = tmp_path / ".kiro" / "settings" / "mcp.json"
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    project.mkdir()
+    # SPEC-017: el MCP de Kiro va a la configuracion global (~/.kiro/settings/mcp.json).
+    config = home / ".kiro" / "settings" / "mcp.json"
     config.parent.mkdir(parents=True)
     config.write_text(json.dumps({"mcpServers": {"other": {"command": "other"}}}), encoding="utf-8")
-    installer = IntegrationInstaller(tmp_path)
+    installer = IntegrationInstaller(project, home=home)
 
     plan = installer.plan(["kiro"])
     assert plan["status"] == "planned"
-    assert not (tmp_path / ".kiro" / "hooks" / "sdlc-manager-file-save.json").exists()
+    assert str(config) in plan["providers"][0]["planned_paths"]
+    assert not (project / ".kiro" / "hooks" / "sdlc-manager-file-save.json").exists()
 
     first = installer.install(["kiro"])
     second = installer.install(["kiro"])
@@ -193,10 +198,18 @@ def test_installer_is_additive_idempotent_and_selective(tmp_path: Path) -> None:
     installed = json.loads(config.read_text(encoding="utf-8"))
     assert "other" in installed["mcpServers"]
     assert "sdlc-manager" in installed["mcpServers"]
+    assert not (project / ".kiro" / "settings" / "mcp.json").exists()
+    assert (project / ".kiro" / "hooks" / "sdlc-manager-file-save.json").is_file()
 
     removed = installer.uninstall(["kiro"])
-    final = json.loads(config.read_text(encoding="utf-8"))
     assert removed["status"] == "uninstalled"
+    assert not (project / ".kiro" / "hooks" / "sdlc-manager-file-save.json").exists()
+    # La entrada global la comparten todos los proyectos: solo --scope user la retira.
+    assert "sdlc-manager" in json.loads(config.read_text(encoding="utf-8"))["mcpServers"]
+    assert any("--scope user" in warning for warning in removed["warnings"])
+
+    IntegrationInstaller(project, scope="user", home=home).uninstall(["kiro"])
+    final = json.loads(config.read_text(encoding="utf-8"))
     assert final == {"mcpServers": {"other": {"command": "other"}}}
 
 
@@ -204,21 +217,30 @@ def test_installer_bootstraps_all_provider_surfaces_in_a_project(tmp_path: Path)
     (tmp_path / "opencode.json").write_text(
         json.dumps({"mcp": {"servers": {"other": {"type": "local"}}}}), encoding="utf-8"
     )
-    installer = IntegrationInstaller(tmp_path)
+    home = tmp_path / "home"
+    installer = IntegrationInstaller(tmp_path, home=home)
 
     first = installer.install(["kiro", "codex", "opencode", "claude-code"], project_id=PROJECT_ID)
     second = installer.install(["kiro", "codex", "opencode", "claude-code"], project_id=PROJECT_ID)
 
     assert first["status"] == "installed"
     assert second["status"] == "installed"
-    assert (tmp_path / ".kiro/settings/mcp.json").is_file()
+    assert (home / ".kiro/settings/mcp.json").is_file()
     assert (tmp_path / ".codex/config.toml").is_file()
     assert (tmp_path / ".mcp.json").is_file()
     assert (tmp_path / ".claude/settings.local.json").is_file()
     assert (tmp_path / ".opencode/plugins/sdlc-manager/index.ts").is_file()
     opencode = json.loads((tmp_path / "opencode.json").read_text(encoding="utf-8"))
     assert opencode["mcp"]["servers"]["other"] == {"type": "local"}
-    assert opencode["mcp"]["servers"]["sdlc-manager"]["command"][0] == "uv"
+    # Modo desarrollo (clon): uv con ruta absoluta y --project.
+    launcher = opencode["mcp"]["servers"]["sdlc-manager"]["command"]
+    assert Path(launcher[0]).name == "uv"
+    assert launcher[1:3] == ["--project", str(ROOT)]
+    codex_mcp = json.loads(
+        (tmp_path / ".sdlc-manager/providers/codex-plugin/mcp.json").read_text(encoding="utf-8")
+    )
+    assert codex_mcp["mcpServers"]["sdlc-manager"]["command"] == launcher[0]
+    assert codex_mcp["mcpServers"]["sdlc-manager"]["args"] == launcher[1:]
 
 
 def test_codex_installer_registers_local_plugin_and_preserves_external_hooks(
@@ -287,7 +309,8 @@ def test_installer_rejects_opencode_jsonc_without_writing(tmp_path: Path) -> Non
 
 
 def test_installer_rolls_back_when_a_write_fails(tmp_path: Path, monkeypatch) -> None:
-    installer = IntegrationInstaller(tmp_path)
+    home = tmp_path / "home"
+    installer = IntegrationInstaller(tmp_path, home=home)
     original_write_owned = installer._write_owned
 
     def fail_on_hook(path: Path, content: str, report: dict[str, object]) -> None:
@@ -300,7 +323,7 @@ def test_installer_rolls_back_when_a_write_fails(tmp_path: Path, monkeypatch) ->
     with pytest.raises(OSError, match="simulated write failure"):
         installer.install(["kiro"])
 
-    assert not (tmp_path / ".kiro" / "settings" / "mcp.json").exists()
+    assert not (home / ".kiro" / "settings" / "mcp.json").exists()
     assert not (tmp_path / ".kiro" / "hooks").exists()
     assert not (tmp_path / ".sdlc-manager").exists()
 

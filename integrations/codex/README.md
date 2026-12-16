@@ -51,9 +51,25 @@ uv run sdlc-manager integrations uninstall codex \
 
 ## Instalación MCP manual
 
-### Modo desarrollo (desde un clon local)
+### Con `uvx` (recomendado, sin clonar)
 
-La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+Use la ruta absoluta de `uvx` (`which uvx`) y fije la versión con una etiqueta:
+
+```bash
+codex mcp add sdlc-manager -- /ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager
+```
+
+O deje que el instalador escriba la configuración con ese mismo origen:
+
+```bash
+/ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 \
+  sdlc-manager integrations install codex --project-id UUID_DEL_PROYECTO
+```
+
+La base SQLite queda en el directorio de datos del usuario
+(`~/.local/share/sdlc-manager/` en Linux); no depende del directorio del proyecto.
+
+### Modo desarrollo (desde un clon local)
 
 La configuración de ejemplo está en `mcp.config.example.toml`. Si se requiere
 registrar el servidor fuera de un proyecto administrado por el instalador

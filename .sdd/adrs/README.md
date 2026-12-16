@@ -19,3 +19,4 @@ Estas decisiones son la fuente de trazabilidad SDD para el MVP. Las versiones de
 - [ADR 0015 — Separación estricta de ámbitos organización y personal](0015-separacion-organizacion-y-personal.md)
 - [ADR 0016 — OpenCode en pausa](0016-opencode-en-pausa.md)
 - [ADR 0017 — Orden de validación de clientes](0017-orden-de-validacion-de-clientes.md)
+- [ADR 0018 — Distribución con uvx y datos en el directorio del usuario](0018-distribucion-uvx-y-datos-de-usuario.md)

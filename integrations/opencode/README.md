@@ -12,9 +12,26 @@
 
 ## Instalación MCP
 
-### Modo desarrollo (desde un clon local)
+### Con `uvx` (recomendado, sin clonar)
 
-La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+Use la ruta absoluta de `uvx` (`which uvx`) y fije la versión con una etiqueta:
+
+```jsonc
+// opencode.json → mcp.servers
+"sdlc-manager": {"type": "local", "command": ["/ruta/absoluta/a/uvx", "--from", "git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0", "sdlc-manager"]}
+```
+
+O deje que el instalador escriba la configuración con ese mismo origen:
+
+```bash
+/ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 \
+  sdlc-manager integrations install opencode --project-id UUID_DEL_PROYECTO
+```
+
+La base SQLite queda en el directorio de datos del usuario
+(`~/.local/share/sdlc-manager/` en Linux); no depende del directorio del proyecto.
+
+### Modo desarrollo (desde un clon local)
 
 Revisar `opencode.config.example.jsonc` y combinarlo con la configuración del
 usuario sin sobrescribir claves existentes. La configuración usa la estructura

@@ -14,6 +14,15 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
+if not config.get_main_option("sqlalchemy.url"):
+    # Invocado con `uv run alembic` (modo desarrollo): misma base que el servidor.
+    from sdlc_manager.config import get_settings
+    from sdlc_manager.infrastructure.database.db import ensure_sqlite_directory
+
+    _database_url = get_settings().database_url
+    ensure_sqlite_directory(_database_url)
+    config.set_main_option("sqlalchemy.url", _database_url.replace("%", "%%"))
+
 
 def run_migrations_offline() -> None:
     url = config.get_main_option("sqlalchemy.url")
