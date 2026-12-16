@@ -32,15 +32,28 @@ from ..config import Settings, get_settings
 from ..domain.enums import KnowledgeScope, ReviewStatus
 from ..infrastructure.container import ApplicationContainer, build_container
 from .errors import StructuredErrorMCPServer, tool_errors
+from .prompts import register_skill_prompts
+from .resources import register_catalog_resources
 
 logger = logging.getLogger(__name__)
 
 
-def create_server(settings: Settings | None = None, initialize_schema: bool = True) -> MCPServer:
+def create_server(
+    settings: Settings | None = None, initialize_schema: bool = True, migrate: bool = False
+) -> MCPServer:
     active_settings = settings or get_settings()
-    container = build_container(active_settings, initialize_schema=initialize_schema)
+    container = build_container(
+        active_settings, initialize_schema=initialize_schema, migrate=migrate
+    )
+    return _build_server(container)
+
+
+def _build_server(container: ApplicationContainer) -> MCPServer:
     server = StructuredErrorMCPServer("sdlc-manager", version="0.1.0")
     _register_tools(server, container)
+    # Superficie secundaria del catalogo (ADR 0013): recursos y prompts de solo lectura.
+    register_catalog_resources(server, container.catalog)
+    register_skill_prompts(server, container.catalog)
     return server
 
 
@@ -310,9 +323,7 @@ def _evidence_to_dict(evidence: Any) -> dict[str, Any]:
 
 def get_server_for_tests(settings: Settings) -> tuple[MCPServer, ApplicationContainer]:
     container = build_container(settings)
-    server = StructuredErrorMCPServer("sdlc-manager", version="0.1.0")
-    _register_tools(server, container)
-    return server, container
+    return _build_server(container), container
 
 
 def main(server: MCPServer | None = None) -> None:

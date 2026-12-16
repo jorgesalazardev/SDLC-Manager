@@ -30,3 +30,28 @@ def container(tmp_path: Path) -> ApplicationContainer:
         project_root=Path(__file__).parents[1],
     )
     return build_container(settings)
+
+
+PERSONAL_MANIFEST = 'id: test-personal\nkind: personal\nversion: "1.0.0"\n'
+
+
+@pytest.fixture
+def make_catalog(tmp_path: Path):
+    """Crea un catalogo ficticio: make_catalog("nombre", {"ruta/relativa": "texto"})."""
+
+    def factory(
+        name: str = "catalog",
+        files: dict[str, str] | None = None,
+        manifest: str | None = PERSONAL_MANIFEST,
+    ) -> Path:
+        root = tmp_path / name
+        root.mkdir(parents=True, exist_ok=True)
+        if manifest is not None:
+            (root / "catalog.yaml").write_text(manifest, encoding="utf-8")
+        for relative, content in (files or {}).items():
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return root
+
+    return factory

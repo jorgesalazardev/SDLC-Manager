@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
-from mcp_types import CallToolResult, TextContent
+from mcp_types import INVALID_PARAMS, CallToolResult, TextContent
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
@@ -21,9 +21,18 @@ logger = logging.getLogger(__name__)
 ToolFunction = Callable[..., Awaitable[dict[str, Any]]]
 
 
+def error_payload(code: ErrorCode, message: str, retryable: bool) -> dict[str, Any]:
+    """Payload estable de D-10: {error_code, message, retryable}."""
+    return {"error_code": code.value, "message": message, "retryable": retryable}
+
+
+def error_json(code: ErrorCode, message: str, retryable: bool = False) -> str:
+    return json.dumps(error_payload(code, message, retryable), ensure_ascii=False, sort_keys=True)
+
+
 def error_result(code: ErrorCode, message: str, retryable: bool) -> CallToolResult:
     """Construye el resultado `is_error` con un payload estable y sin detalles internos."""
-    payload = {"error_code": code.value, "message": message, "retryable": retryable}
+    payload = error_payload(code, message, retryable)
     return CallToolResult(
         content=[
             TextContent(type="text", text=json.dumps(payload, ensure_ascii=False, sort_keys=True))
@@ -156,3 +165,18 @@ class StructuredErrorMCPServer(MCPServer):
                     ErrorCode.INVALID_ARGUMENT, validation_error_message(cause), False
                 )
             raise
+
+    async def get_prompt(
+        self,
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        context: Context[Any, Any] | None = None,
+    ) -> Any:
+        # Los prompts son skills del catalogo: uno inexistente, en borrador o de otro
+        # ambito responde el mismo contrato que los recursos (D-36), sin traza.
+        if name not in {prompt.name for prompt in await self.list_prompts()}:
+            message = f"Prompt no encontrado en el catalogo activo: {name}"
+            raise MCPError(
+                code=INVALID_PARAMS, message=error_json(ErrorCode.CATALOG_NOT_FOUND, message)
+            )
+        return await super().get_prompt(name, arguments, context)

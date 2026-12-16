@@ -26,6 +26,33 @@ Todas las herramientas usan entradas Pydantic y devuelven objetos estructurados.
 | `get_applicable_practices` | Obtiene recomendaciones aprobadas para un contexto. |
 | `process_sdlc_event` | Procesa un evento normalizado con idempotencia local y devuelve una decisión estructurada. |
 
+## Recursos y prompts del catálogo (SPEC-013)
+
+Superficie secundaria y de solo lectura (ADR 0013). Solo se sirve contenido aprobado del ámbito activo; nunca se revelan rutas del sistema de archivos. El catálogo se configura con `SDLC_MANAGER_CATALOG_PATHS` (lista JSON de raíces de un mismo ámbito: rutas absolutas, `builtin:<nombre>` o `project:<ruta>`, D-40); sin valor, el índice está vacío. Solo los skills con `metadata.status: approved` aparecen en el índice y como prompts; sin estado, `draft` o `rejected` no se publican (D-33).
+
+| URI o nombre | Tipo | Contenido |
+| --- | --- | --- |
+| `sdlc://catalog` | Recurso | Índice JSON: ámbito, catálogos, perfiles, steerings y skills aprobados. |
+| `sdlc://profiles/{id}` | Plantilla y recurso concreto por perfil | Perfil de stack en JSON. |
+| `sdlc://steerings/{id}` | Plantilla y recurso concreto por steering | Steering en JSON, con `inclusion`, `fileMatchPattern`, `applies_to` y `body`. |
+| Prompt `<name>` | Prompt por skill aprobado | Cuerpo del skill; los argumentos opcionales `task` y `files` se agregan como secciones al final, sin interpolación. |
+
+Un recurso o prompt inexistente, en borrador o de otro ámbito responde un error de protocolo `-32602` cuyo mensaje es el JSON estándar:
+
+```json
+{"error_code": "CATALOG_NOT_FOUND", "message": "Perfil no encontrado en el catalogo activo: x", "retryable": false}
+```
+
+CLI: `sdlc-manager catalog validate [--catalog-path <raíz>]` informa errores por archivo (código, raíz, ruta relativa y campo; p. ej. `DUPLICATE_KEY` o `INVALID_PATTERN`) con salida 40, y en la salida correcta `skills_without_status`; `sdlc-manager catalog bind --project-root . --profile <id>` guarda la vinculación en `.sdlc-manager/config.json`.
+
+Al arrancar (servidor y `sdlc-manager event process`), si la base pertenece a otro ámbito se rechaza antes de migrar o escribir con:
+
+```json
+{"error_code": "STORAGE_REALM_MISMATCH", "message": "La base de datos pertenece al ambito personal y esta ejecucion es del ambito organization/acme; no se reasigna. ...", "retryable": false}
+```
+
+El servidor lo escribe en stderr y termina con salida 1; el CLI de eventos lo devuelve como resultado `ERROR` con salida 50 (D-39).
+
 ## Workflow
 
 `get_sdlc_workflow` recibe `project_id` y devuelve la versión, etapas, gates, verificaciones y excepciones del proyecto.
@@ -104,6 +131,10 @@ Los errores de dominio y los inesperados se devuelven con `isError: true`. El te
 | `INVALID_ARGUMENT` | Argumento de dominio inválido (por ejemplo, gate no configurado o referencia de evidencia no permitida). |
 | `POLICY_LOAD_ERROR` | Una política YAML no cumple el contrato. |
 | `POLICY_EVALUATION_ERROR` | Una condición de una política usa un operador no permitido o no cumple el contrato cerrado. |
+| `CATALOG_INVALID` | El catálogo no cumple el contrato (arranque y CLI `catalog`). |
+| `CATALOG_REALM_MIXED` | Las raíces del catálogo declaran ámbitos distintos, o se intenta re-vincular un proyecto a otro ámbito. |
+| `CATALOG_NOT_FOUND` | Perfil, steering o prompt inexistente, en borrador o de otro ámbito. |
+| `CATALOG_IO_ERROR` | Solo CLI `catalog`: error del sistema de archivos al vincular; sin rutas ni traza. |
 | `INTERNAL_ERROR` | Error inesperado; la traza solo se registra en `stderr`. |
 
 El esquema publicado de `process_sdlc_event` enumera solo los nombres canónicos; el alias `file_change` se acepta al validar la entrada aunque no aparezca en ese enum.

@@ -33,7 +33,7 @@ Propuesto (sin aprobar):
 - SPEC-012 — Prerrequisitos del MCP: nombre canónico de evento y errores estructurados.
 - SPEC-016 — Robustez del núcleo: errores visibles en el procesador de eventos, una transacción por caso de uso y transporte `stdio` oficial (D-09).
 - SPEC-017 — Distribución con `uvx` sin clonar (estilo MCP de AWS), base en el directorio de datos del usuario e instalador con ruta absoluta; PyPI como fase posterior.
-- SPEC-013 — Catálogo por ámbito, perfil de stack, steerings y skills.
+- SPEC-013 — Catálogo por ámbito, perfil de stack, steerings y skills; recursos y prompts MCP de solo lectura y CLI `catalog validate` / `catalog bind` (implementada en `feat/spec-013-catalog`, pendiente de PR).
 - SPEC-014 — Herramienta `get_task_context`.
 - SPEC-015 — Exportación nativa a Kiro, Codex y Claude Code, y validación de punta a punta por cliente.
 

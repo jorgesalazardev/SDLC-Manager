@@ -25,6 +25,9 @@ Las políticas se declaran en YAML y se validan con Pydantic. El motor de polít
 - Instalador no destructivo de integraciones por proyecto para Kiro, Codex,
   OpenCode y Claude Code.
 - Paquetes de conocimiento genéricos y de demostración.
+- Catálogo por ámbito (personal u organización) con perfiles de stack, steerings y
+  skills en archivos versionables, expuestos como recursos y prompts MCP de solo
+  lectura (SPEC-013).
 - Imagen Docker multi-stage con volumen persistente en `/app/data`.
 
 ## Arquitectura
@@ -107,10 +110,44 @@ una fase posterior (decisión D-30).
   migraciones se aplican al arrancar (`SDLC_MANAGER_AUTO_MIGRATE=true`).
   Use una ruta absoluta en `SDLC_MANAGER_DATA_DIR`; una relativa se resuelve
   contra el directorio desde el que arranca el proceso.
+- Con catálogo, cada ámbito usa su propia subcarpeta: `<datos>/personal/` u
+  `<datos>/organization/<id>/`. Sin catálogo se conserva la ruta de la tabla. Cada
+  base guarda su identidad de ámbito (`personal`, `organization/<id>` o
+  `sin-catalogo`) y se rechaza con `STORAGE_REALM_MISMATCH` si la abre otro
+  ámbito, también con `SDLC_MANAGER_DATABASE_URL`; nunca se reasigna. Una base
+  anterior sin marca la adopta, con aviso, el primer ámbito que la abre, solo si el
+  operador la apunta con `SDLC_MANAGER_DATABASE_URL` o si está en la ruta de ese ámbito:
+  abrir no es buscar. Si ya usó SPEC-013 con un catálogo `personal` antes de esta
+  separación, su base sigue en `<datos>/sdlc_manager.db`; para conservarla, apunte
+  `SDLC_MANAGER_DATABASE_URL` a ella (D-39, D-42).
 - La ubicación ya no depende del directorio desde el que el cliente lanza el
   proceso. Si usaba el modo desarrollo anterior, su base está en
   `<clon>/data/sdlc_manager.db`: cópiela a la carpeta nueva o apunte
   `SDLC_MANAGER_DATABASE_URL` a ella. No hay migración automática (D-28).
+
+## Catálogo: perfiles, steerings y skills
+
+`SDLC_MANAGER_CATALOG_PATHS` recibe una lista JSON de raíces de un mismo ámbito; sin
+valor no hay catálogo. Cada raíz es una ruta absoluta (se acepta `~`),
+`builtin:<nombre>` para un catálogo incluido en el paquete o `project:<ruta>` para
+cargar, de forma explícita, un catálogo dentro del proyecto. En `catalog bind`, `project:` se resuelve contra el proyecto
+indicado con `--project-root`, no contra el directorio desde el que se ejecuta. Las rutas relativas se
+rechazan y una ruta inexistente impide arrancar (D-40). El `.env` del proyecto no fija
+`SDLC_MANAGER_CATALOG_PATHS`, `SDLC_MANAGER_DATA_DIR`, `SDLC_MANAGER_DATABASE_URL` ni `SDLC_MANAGER_PROJECT_ROOT`;
+solo cuentan si vienen del entorno del proceso, o del `.env` cuando
+`SDLC_MANAGER_DOTENV_CATALOG=1` está en ese entorno (D-43). Cada raíz tiene `catalog.yaml` (`id`, `kind` `personal` u
+`organization` con `organization_id`, `version`), `profiles/<id>.yaml`,
+`steerings/<id>.md` y `skills/<name>/SKILL.md`. Mezclar ámbitos impide arrancar
+(`CATALOG_REALM_MIXED`); use una instancia y una base por ámbito. El paquete incluye
+un catálogo ficticio, `builtin:catalog-demo`. Solo los skills con
+`metadata.status: approved` se publican como prompts (D-33):
+
+```bash
+uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager catalog validate --catalog-path builtin:catalog-demo
+sdlc-manager catalog bind --project-root . --profile java-quarkus-gitlab --catalog-path builtin:catalog-demo
+```
+
+Recursos, prompts y errores: [docs/mcp-tools.md](docs/mcp-tools.md).
 
 ## Modo desarrollo (desde un clon)
 
@@ -162,7 +199,7 @@ No ejecute ese comando en segundo plano para conectarlo al cliente; el cliente
 debe administrarlo como un proceso `stdio`. La ejecución manual anterior sirve
 únicamente para diagnóstico.
 
-En Docker la base vive en el volumen (`/app/data/sdlc_manager.db`, definido con `SDLC_MANAGER_DATABASE_URL`).
+En Docker la base vive en el volumen `/app/data` (`SDLC_MANAGER_DATA_DIR=/app/data`): sin catálogo, `/app/data/sdlc_manager.db`; con catálogo, la subcarpeta del ámbito.
 
 Para procesar un evento desde un Hook, script o pipeline:
 

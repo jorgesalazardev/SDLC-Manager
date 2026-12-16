@@ -1,3 +1,7 @@
+---
+name: validacion-sdd
+description: Valida que una spec .sdd sea ejecutable, trazable y consistente con el código implementado, antes de implementar, tras cambiar requirements o design y antes de marcarla como implemented.
+---
 # Skill: Validación SDD
 
 ## Propósito

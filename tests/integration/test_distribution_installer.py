@@ -49,7 +49,7 @@ def test_distributed_install_writes_uvx_launcher_for_every_provider(
     kiro = read_json(home / ".kiro/settings/mcp.json")["mcpServers"]["sdlc-manager"]
     assert kiro == {"command": UVX, "args": EXPECTED[1:], "disabled": False}
     claude = read_json(project / ".mcp.json")["mcpServers"]["sdlc-manager"]
-    assert [claude["command"], *claude["args"]] == EXPECTED
+    assert EXPECTED == [claude["command"], *claude["args"]]
     assert read_json(project / "opencode.json")["mcp"]["servers"]["sdlc-manager"]["command"] == (
         EXPECTED
     )
@@ -82,7 +82,7 @@ def test_upgrade_replaces_previous_launcher_and_keeps_client_keys(
     report = distributed(project, home).install(["kiro"])
 
     entry = read_json(config)["mcpServers"]["sdlc-manager"]
-    assert [entry["command"], *entry["args"]] == EXPECTED
+    assert EXPECTED == [entry["command"], *entry["args"]]
     assert entry["autoApprove"] == ["health_check"]
     # Respeta que el usuario la haya desactivado en el cliente.
     assert entry["disabled"] is True
@@ -100,8 +100,9 @@ def test_foreign_entry_with_same_name_is_never_overwritten(tmp_path: Path, distr
     foreign = {"mcpServers": {"sdlc-manager": {"command": "node", "args": ["mio.js"]}}}
     config.write_text(json.dumps(foreign), encoding="utf-8")
 
+    installer = distributed(project, home)
     with pytest.raises(IntegrationError, match="otra configuracion"):
-        distributed(project, home).install(["kiro"])
+        installer.install(["kiro"])
     removed = distributed(project, home, scope="user").uninstall(["kiro"])
     assert removed["status"] == "partial"
     assert any("ajena" in conflict for conflict in removed["conflicts"])

@@ -1,10 +1,10 @@
 specId: SPEC-013
 name: catalog-profile-steerings-skills
-version: 0.2.0
-status: proposed
+version: 0.5.0
+status: implementation-in-progress
 owner: project-owner
 createdAt: "2026-12-08"
-updatedAt: "2026-12-08"
+updatedAt: "2026-12-16"
 documents:
   - requirements.md
   - design.md
@@ -13,3 +13,4 @@ dependencies:
   - SPEC-002
   - SPEC-011
   - SPEC-012
+  - SPEC-017

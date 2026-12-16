@@ -1,0 +1,11 @@
+id: python-uv-mcp
+name: Servidor MCP en Python con uv
+version: "1.0.0"
+status: approved
+language: { name: python, version: "3.12" }
+frameworks: [mcp, pydantic, sqlalchemy]
+build: uv
+testing: [pytest]
+ci: github-actions
+preferences: [Validar entradas con modelos Pydantic estrictos.]
+avoid: [Escribir en stdout desde un servidor stdio.]

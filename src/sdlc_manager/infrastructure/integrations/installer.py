@@ -17,6 +17,7 @@ from .launcher import is_managed_launcher, runtime_command
 
 PROVIDERS = ("codex", "kiro", "opencode", "claude-code")
 MANAGED_MARKER = "sdlc-manager-managed"
+MCP_CONFIG_FILE = "mcp.json"
 CODEX_MCP_START = "# sdlc-manager-managed:mcp:start"
 CODEX_MCP_END = "# sdlc-manager-managed:mcp:end"
 CODEX_PLUGIN_START = "# sdlc-manager-managed:plugin:start"
@@ -704,17 +705,17 @@ class IntegrationInstaller:
         target[key] = merged
 
     def _kiro_mcp_config(self) -> Path:
-        return self.home / ".kiro" / "settings" / "mcp.json"
+        return self.home / ".kiro" / "settings" / MCP_CONFIG_FILE
 
     def _kiro_warnings(self) -> list[str]:
         warnings: list[str] = []
-        legacy = self.project_root / ".kiro" / "settings" / "mcp.json"
+        legacy = self.project_root / ".kiro" / "settings" / MCP_CONFIG_FILE
         if legacy != self._kiro_mcp_config() and self._has_json_entry(legacy, "sdlc-manager"):
             warnings.append(
                 f"{legacy} define sdlc-manager a nivel de proyecto; Kiro la prioriza sobre la "
                 "global y Kiro Crew no la carga: retirala"
             )
-        crew = self.home / ".kiro" / "crew" / "mcp.json"
+        crew = self.home / ".kiro" / "crew" / MCP_CONFIG_FILE
         if self._has_json_entry(crew, "sdlc-manager"):
             warnings.append(
                 f"Kiro Crew guarda su propia copia de sdlc-manager en {crew}; actualizala o "
