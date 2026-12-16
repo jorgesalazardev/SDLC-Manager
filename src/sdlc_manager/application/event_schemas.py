@@ -7,7 +7,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_valida
 
 from ..domain.enums import EvaluationResult, EventProcessingStatus, SdlcEventType
 from ..domain.events import normalize_event_name
-from .schemas import UuidInput
+from .schemas import UuidInput, check_relative_paths
 
 
 def parse_utc_timestamp(value: Any) -> datetime:
@@ -115,12 +115,7 @@ class SdlcEvent(BaseModel):
     @field_validator("affected_files")
     @classmethod
     def validate_files(cls, files: list[str]) -> list[str]:
-        for path in files:
-            if not path or len(path) > 500:
-                raise ValueError("cada archivo debe tener entre 1 y 500 caracteres")
-            if path.startswith(("/", "\\")) or ".." in path.replace("\\", "/").split("/"):
-                raise ValueError("las rutas afectadas no pueden ser absolutas ni contener ..")
-        return files
+        return check_relative_paths(files)
 
     @field_validator("context")
     @classmethod

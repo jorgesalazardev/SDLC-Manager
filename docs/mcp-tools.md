@@ -53,6 +53,41 @@ Al arrancar (servidor y `sdlc-manager event process`), si la base pertenece a ot
 
 El servidor lo escribe en stderr y termina con salida 1; el CLI de eventos lo devuelve como resultado `ERROR` con salida 50 (D-39).
 
+## Contexto de tarea (SPEC-014)
+
+`get_task_context` compone lo que aplica a una tarea en una respuesta determinista. Es de solo lectura: no evalúa gates ni registra evidencias (para eso están `evaluate_gate` y `process_sdlc_event`), no escribe en SQLite, no lee los archivos indicados y no invoca modelos de lenguaje.
+
+Entrada (`input`):
+
+| Campo | Regla |
+| --- | --- |
+| `project_id` | Opcional (D-17): sin valor se toma el `project_id` de `.sdlc-manager/config.json` del proyecto de la instancia (`SDLC_MANAGER_PROJECT_ROOT` o directorio de arranque, D-43). |
+| `phase` | Obligatoria: una etapa del workflow del proyecto o un evento de `SdlcEventType` (D-18). Otra: `INVALID_ARGUMENT` con la lista válida. |
+| `files` | Hasta 200 rutas relativas (sin `/` inicial ni `..`); solo se comparan con patrones. |
+| `event` | Opcional; se normaliza (`file_change` → `file_changed`). Sin valor: la fase si es un evento, `file_changed` si hay archivos, o ninguno. |
+| `task` | Opcional, hasta 2.000 caracteres; sus palabras eligen steerings `auto` y skills. |
+| `include_manual` | Ids de steerings (`manual` o `auto`) o nombres de skills pedidos explícitamente. |
+| `max_chars` | 6.000 por defecto, entre 500 y 20.000. |
+
+Salida: `schema_version`, `project_id`, `phase`, `event`, `realm`, `profile`, `steerings`, `rules`, `practices`, `experiences`, `skills`, `gates`, `truncated`, `omitted` y `warnings`. Cada elemento trae `origin` con `catalog_id`, `version` y `matched_by` (`binding`, `always`, `fileMatch`, `requested`, `auto_terms`, `policy`, `practice`, `component` o `stage`).
+
+- Solo contenido `approved` del ámbito activo (D-33). Un id pedido que no existe o no está aprobado da la advertencia `CATALOG_NOT_FOUND`, sin distinguir un borrador de un id inexistente.
+- El perfil sale de la vinculación de `.sdlc-manager/config.json` y solo si es del mismo ámbito y la configuración declara el mismo `project_id`; si no, `PROFILE_NOT_BOUND`, `PROFILE_PROJECT_MISMATCH`, `PROFILE_PROJECT_UNVERIFIED` (sin `project_id` en la configuración) o `INVALID_ARGUMENT`.
+- Reglas y prácticas reutilizan `get_applicable_rules` y `get_applicable_practices` (sin actor ni organización: solo prácticas globales y del proyecto). Las experiencias, hasta 5 aprobadas del componente inferido de los archivos. Los gates son los de la etapa, sin evaluar.
+- Presupuesto: `max_chars` mide el JSON compacto. Si se supera, se omite por prioridad inversa y cada omisión se lista en `omitted`: skills, experiencias, steerings `auto`, prácticas y reglas que no bloquean, steerings `fileMatch` y pedidos, steerings `always`, perfil. Las reglas `BLOCK` y los gates nunca se omiten; si solos superan el presupuesto, se agrega `BUDGET_EXCEEDED`.
+- Un fallo de una pieza no se presenta como "sin reglas": queda en `warnings` (`{code, piece, message}`, p. ej. `POLICY_EVALUATION_ERROR` o `INTERNAL_ERROR`) y el resto se compone. Sin catálogo: `CATALOG_NOT_CONFIGURED`.
+- Errores (D-10): `INVALID_ARGUMENT`, `PROJECT_NOT_FOUND` y `WORKFLOW_NOT_FOUND`.
+
+CLI para hooks, con el mismo compositor y los mismos errores:
+
+```bash
+sdlc-manager context --project-root . --phase development --file src/app.py [--task "..."] [--include-manual <id>]... [--max-chars N] --format json|hook
+```
+
+`json` escribe el mismo objeto que la herramienta (presupuesto 6.000). `hook` escribe Markdown breve, con reglas y gates primero, que nunca supera el presupuesto (2.400 por defecto, por debajo del límite de 3.000 de Kiro CLI V3, D-19). Los skills aparecen solo con nombre y descripción (el `prompt` va en `json`). Si el texto no cabe, el cuerpo se corta con `[contexto recortado por presupuesto]`, pero antes se reserva la línea final con los códigos de advertencia y el número de omitidos, para que no se pierdan. Salida 0 si compone; un error se escribe como JSON D-10 en stdout con salida 40 (argumentos, proyecto o almacenamiento rechazados), 51 si es reintentable y 50 si es inesperado. Como en el resto del CLI, un error de sintaxis de argparse (falta `--phase`, `--max-chars` no entero o `--format` inválido) escribe el uso en stderr y sale con 2.
+
+`get_applicable_rules` incluye ahora la `version` de cada regla (campo nuevo, compatible).
+
 ## Workflow
 
 `get_sdlc_workflow` recibe `project_id` y devuelve la versión, etapas, gates, verificaciones y excepciones del proyecto.

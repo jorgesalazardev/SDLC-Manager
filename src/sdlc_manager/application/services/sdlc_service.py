@@ -178,6 +178,7 @@ class SdlcService:
             {
                 "id": item.rule.id,
                 "name": item.rule.name,
+                "version": item.rule.version,
                 "severity": item.rule.severity,
                 "action": item.rule.action,
                 "target_gate": item.rule.target_gate,

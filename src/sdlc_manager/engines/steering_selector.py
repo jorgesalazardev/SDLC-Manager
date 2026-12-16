@@ -6,6 +6,8 @@ Es una regla de aplicacion: vive en engines/ y no depende de infraestructura.
 - fileMatch: solo si algun archivo del contexto coincide con fileMatchPattern.
 - manual y auto: solo si se piden por id (o por name en auto); si no, quedan como
   disponibles bajo demanda para que el agente decida.
+- auto con terminos (SPEC-014): tambien se incluye si algun termino de la tarea
+  (fase y texto) coincide con su name, description o tags. Sin terminos, no cambia.
 - applies_to: una lista no vacia exige que el contexto traiga ese valor y coincida.
 - Nunca se seleccionan steerings que no esten aprobados.
 """
@@ -17,6 +19,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ..domain.catalog import InclusionMode, ItemStatus, Steering
+from .term_matcher import terms_of
 
 # Tokens del glob. Se compara con un automata (tiempo lineal en ruta x patron) para que
 # un patron con muchos comodines no provoque backtracking exponencial.
@@ -41,6 +44,8 @@ class SelectionContext:
     phase: str | None = None
     files: Sequence[str] = ()
     requested: frozenset[str] = field(default_factory=frozenset)
+    # Terminos de la tarea (term_matcher.terms_of); vacio desactiva la coincidencia auto.
+    terms: frozenset[str] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +99,14 @@ def _is_included(steering: Steering, context: SelectionContext, files: list[str]
             glob_matches(pattern, path) for pattern in steering.file_match_pattern for path in files
         )
     names = {steering.id, steering.name} if mode is InclusionMode.AUTO else {steering.id}
-    return bool(names & context.requested)
+    if names & context.requested:
+        return True
+    return mode is InclusionMode.AUTO and bool(context.terms & auto_terms(steering))
+
+
+def auto_terms(steering: Steering) -> frozenset[str]:
+    """Terminos con los que un steering auto coincide con la tarea."""
+    return terms_of(steering.name, steering.description, *steering.tags)
 
 
 def _normalize(path: str) -> str:
@@ -176,7 +188,7 @@ def _closure(tokens: tuple[Token, ...], states: set[State]) -> set[State]:
 
 
 def _step(tokens: tuple[Token, ...], state: State, char: str) -> list[State]:
-    index, inside = state
+    index, _ = state
     if index >= len(tokens):
         return []
     kind, literal = tokens[index]

@@ -20,6 +20,18 @@ def parse_uuid(value: Any) -> UUID:
 
 type UuidInput = Annotated[UUID, BeforeValidator(parse_uuid)]
 
+MAX_PATH_LENGTH = 500
+
+
+def check_relative_paths(files: list[str]) -> list[str]:
+    """Rutas relativas al proyecto: sin absolutas ni '..'; solo se usan como texto."""
+    for path in files:
+        if not path or len(path) > MAX_PATH_LENGTH:
+            raise ValueError(f"cada archivo debe tener entre 1 y {MAX_PATH_LENGTH} caracteres")
+        if path.startswith(("/", "\\")) or ".." in path.replace("\\", "/").split("/"):
+            raise ValueError("las rutas afectadas no pueden ser absolutas ni contener ..")
+    return files
+
 
 class CreateProjectInput(BaseModel):
     model_config = ConfigDict(strict=True)

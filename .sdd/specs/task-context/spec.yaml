@@ -1,10 +1,10 @@
 specId: SPEC-014
 name: task-context
-version: 0.2.0
-status: proposed
+version: 0.3.0
+status: implementation-in-progress
 owner: project-owner
 createdAt: "2026-12-08"
-updatedAt: "2026-12-08"
+updatedAt: "2026-12-16"
 documents:
   - requirements.md
   - design.md

@@ -28,6 +28,9 @@ Las políticas se declaran en YAML y se validan con Pydantic. El motor de polít
 - Catálogo por ámbito (personal u organización) con perfiles de stack, steerings y
   skills en archivos versionables, expuestos como recursos y prompts MCP de solo
   lectura (SPEC-013).
+- Contexto de tarea en una sola llamada (`get_task_context` y `sdlc-manager context`):
+  perfil, steerings, reglas, prácticas, experiencias, skills y gates, con presupuesto
+  de caracteres y salida para hooks (SPEC-014).
 - Imagen Docker multi-stage con volumen persistente en `/app/data`.
 
 ## Arquitectura
@@ -148,6 +151,23 @@ sdlc-manager catalog bind --project-root . --profile java-quarkus-gitlab --catal
 ```
 
 Recursos, prompts y errores: [docs/mcp-tools.md](docs/mcp-tools.md).
+
+## Contexto de tarea
+
+`get_task_context` reúne en una respuesta determinista y de solo lectura lo que aplica
+a una tarea: el perfil vinculado, los steerings (`always`, `fileMatch` que coincidan,
+`auto` cuyas palabras coincidan con la fase o la tarea, y los pedidos con
+`include_manual`), las reglas, las prácticas, las experiencias, los skills y los gates
+de la etapa. Solo usa contenido aprobado del ámbito activo y nunca devuelve rutas del
+sistema de archivos. Si la respuesta supera `max_chars` (6.000 por defecto), omite por
+prioridad y lo informa en `omitted`; las reglas `BLOCK` y los gates no se omiten. Para
+hooks:
+
+```bash
+sdlc-manager context --project-root . --phase development --file src/app.py --format hook
+```
+
+La salida `hook` no supera su presupuesto: 2.400 caracteres por defecto, o `--max-chars`. Contrato completo: [docs/mcp-tools.md](docs/mcp-tools.md#contexto-de-tarea-spec-014).
 
 ## Modo desarrollo (desde un clon)
 

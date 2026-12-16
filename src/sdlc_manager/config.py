@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
 
-from pydantic import Field, PrivateAttr, model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from pydantic_settings.sources import EnvSettingsSource
 
@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     project_root: Path = Field(default_factory=lambda: Path.cwd())
 
     # True si database_url vino de la configuracion; False si se calculo por defecto.
-    _explicit_database_url: bool = PrivateAttr(default=False)
+    _explicit_database_url: bool = False
 
     @classmethod
     def settings_customise_sources(
