@@ -18,39 +18,67 @@ solo presenta recomendaciones. No debe interpretarse como un bloqueo.
 
 Los ejemplos existentes son:
 
-- `mcp.native.example.json`
+- `mcp.uvx.example.json`: **recomendado**, sin clonar el repositorio (SPEC-017).
+- `mcp.native.example.json`: modo desarrollo, desde un clon.
 - `mcp.docker.example.json`
 
-Copiar el contenido a la configuración del proyecto solo después de revisar si
-el archivo de destino ya existe. No sobrescribir configuraciones del usuario.
+El servidor MCP se registra en la configuración **global** de Kiro,
+`~/.kiro/settings/mcp.json`: Kiro Crew no carga servidores de proyecto y el
+servidor no depende del proyecto. Agregue solo la entrada `sdlc-manager`; no
+sobrescriba configuraciones del usuario.
 
-Para instalar solo la superficie de este proyecto:
-
-```bash
-uv run sdlc-manager integrations plan kiro
-uv run sdlc-manager integrations install kiro --project-id UUID_DEL_PROYECTO
-```
-
-El instalador conserva `mcpServers` existentes y agrega hooks de `PostFileSave`
-y `PromptSubmit`. Ambos son informativos. Para retirarlos:
+Para instalar la integración de un proyecto (MCP global más hooks del proyecto):
 
 ```bash
-uv run sdlc-manager integrations uninstall kiro
+cd /ruta/al/proyecto
+/ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 \
+  sdlc-manager integrations plan kiro
+/ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 \
+  sdlc-manager integrations install kiro --project-id UUID_DEL_PROYECTO
 ```
+
+El instalador:
+
+- Escribe `mcpServers.sdlc-manager` en `~/.kiro/settings/mcp.json` con la ruta
+  absoluta de `uvx` y el mismo origen (`--from`) con el que se ejecutó, y
+  conserva las demás entradas. Si ya había una entrada de otra versión de SDLC
+  Manager, la actualiza con respaldo y conserva `autoApprove`.
+- Agrega en el proyecto los hooks de `PostFileSave` y `PromptSubmit`
+  (`.kiro/hooks/sdlc-manager-file-save.json`). Ambos son informativos.
+- Advierte, sin modificarlos, si existe una entrada `sdlc-manager` en
+  `<proyecto>/.kiro/settings/mcp.json` (Kiro la prioriza sobre la global) o en
+  la copia propia de Crew (`~/.kiro/crew/mcp.json`).
+
+Para retirar los hooks del proyecto (la entrada MCP global se conserva porque
+la comparten todos los proyectos):
+
+```bash
+uvx --from ... sdlc-manager integrations uninstall kiro
+uvx --from ... sdlc-manager integrations uninstall kiro --scope user   # retira la entrada global
+```
+
+En modo desarrollo use `uv run sdlc-manager ...` desde la raíz del clon; el
+instalador escribe entonces `/ruta/absoluta/a/uv --project <clon> run --frozen sdlc-manager`.
 
 ## Kiro Crew
 
 Validado manualmente en Kiro Crew 0.15.0 (2026-12-13).
 
-### Modo desarrollo (desde un clon local)
+### Con `uvx` (recomendado)
 
-La instalación sin clonar el repositorio con `uvx` (como los MCP de AWS) se planifica en la spec de distribución; mientras tanto, esta es la forma soportada.
+Use [`mcp.uvx.example.json`](mcp.uvx.example.json) con la ruta absoluta de
+`uvx` (`which uvx`) o ejecute `integrations install kiro`, que la escribe en
+la configuración global. No necesita clon ni `--directory`; la base vive en
+`~/.local/share/sdlc-manager/`. Crew necesita `git` en su `PATH` (normalmente
+`/usr/bin`) para descargar el paquete la primera vez.
+
+### Modo desarrollo (desde un clon local)
 
 Use la configuración
 nativa de [`mcp.native.example.json`](mcp.native.example.json) con rutas
 absolutas.
 
-Checklist de registro:
+Checklist de registro (aplica a ambos modos, salvo el punto 4):
 
 1. **Registro global.** Kiro Crew no carga los MCP definidos a nivel de
    proyecto. Registre el servidor en `~/.kiro/settings/mcp.json` o desde el
@@ -60,11 +88,11 @@ Checklist de registro:
    crea un servidor anidado llamado `mcpServers`; Crew lo registra como
    `MCP probe failed [mcpServers]: no command configured` y lo mueve a
    `~/.kiro/crew/mcp-quarantine.json`.
-3. **Ruta absoluta de `uv`.** Las aplicaciones de escritorio no heredan el
-   `PATH` de la terminal (`~/.local/bin`). Use la salida de `which uv`, por
-   ejemplo `/home/USUARIO/.local/bin/uv`. Si `command` queda como `uv` sin
-   resolver, el servidor no arranca.
-4. **`--directory`.** Incluya `--directory /ruta/absoluta/a/SDLC-Manager`;
+3. **Ruta absoluta de `uvx` o `uv`.** Las aplicaciones de escritorio no heredan el
+   `PATH` de la terminal (`~/.local/bin`). Use la salida de `which uvx` (o
+   `which uv` en modo desarrollo), por ejemplo `/home/USUARIO/.local/bin/uvx`.
+   Si `command` queda sin resolver, el servidor no arranca.
+4. **`--directory` (solo modo desarrollo).** Incluya `--directory /ruta/absoluta/a/SDLC-Manager`;
    Crew no lanza el proceso desde la raíz del repositorio.
 5. **Reinicio.** Después de editar la configuración, cierre Crew por completo y
    vuelva a abrirlo.
@@ -82,8 +110,10 @@ Solución de problemas:
   arrancar. Desde cualquier directorio:
 
   ```bash
-  printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}\n' | /ruta/absoluta/a/uv run --directory /ruta/absoluta/a/SDLC-Manager --frozen sdlc-manager
+  printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}\n' | /ruta/absoluta/a/uvx --from git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0 sdlc-manager
   ```
+
+  En modo desarrollo: `... | /ruta/absoluta/a/uv run --directory /ruta/absoluta/a/SDLC-Manager --frozen sdlc-manager`.
 
   La respuesta debe incluir `serverInfo` con el nombre `sdlc-manager`.
 - **Criterios de éxito en Crew.** El servidor aparece **En línea** con 21
@@ -98,8 +128,8 @@ Solución de problemas:
 2. Ejecutar `integrations plan` y revisar el cambio antes de instalarlo.
 3. Instalar la integración desde la raíz del proyecto destino.
 4. Verificar que el comando instalado sea accesible desde el entorno del
-   proyecto. En un checkout el instalador usa `uv --project`; en un wheel usa
-   el ejecutable `sdlc-manager`.
+   proyecto. En un checkout el instalador usa `uv --project` con ruta
+   absoluta; instalado con `uvx` usa `uvx --from <origen> sdlc-manager`.
 5. Confirmar el comportamiento en una sesión Kiro antes de considerarlo
    validado en cliente real.
 

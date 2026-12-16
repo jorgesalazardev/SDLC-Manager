@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ...resources import checkout_root, integrations_root
+from .launcher import is_managed_launcher, runtime_command
+
 PROVIDERS = ("codex", "kiro", "opencode", "claude-code")
 MANAGED_MARKER = "sdlc-manager-managed"
 CODEX_MCP_START = "# sdlc-manager-managed:mcp:start"
@@ -40,7 +43,8 @@ class IntegrationInstaller:
         if scope not in {"project", "user"}:
             raise IntegrationError("scope debe ser project o user")
         self.project_root = project_root.expanduser().resolve()
-        self.manager_root = self._distribution_root()
+        self.integrations_root = integrations_root()
+        self.checkout_root = checkout_root()
         self.home = (home or Path.home()).expanduser().resolve()
         self.scope = IntegrationScope(scope, self.project_root if scope == "project" else self.home)
         self.state_root = (
@@ -50,27 +54,9 @@ class IntegrationInstaller:
         )
         self.backup_root = self.state_root / "backups" / "integrations"
 
-    @staticmethod
-    def _distribution_root() -> Path:
-        """Encuentra la raiz de recursos tanto en checkout como en wheel."""
-        current = Path(__file__).resolve()
-        for parent in current.parents:
-            if (parent / "integrations").is_dir() and (parent / "knowledge").is_dir():
-                return parent
-        raise IntegrationError("no se encontraron los recursos instalables de SDLC Manager")
-
     def _runtime_command(self) -> list[str]:
-        """Devuelve el lanzador portable del runtime instalado."""
-        if (self.manager_root / "pyproject.toml").is_file():
-            return [
-                "uv",
-                "--project",
-                str(self.manager_root),
-                "run",
-                "--frozen",
-                "sdlc-manager",
-            ]
-        return ["sdlc-manager"]
+        """Devuelve el lanzador del runtime: clon en desarrollo o uvx distribuido."""
+        return runtime_command(self.checkout_root)
 
     def _runtime_command_shell(self) -> str:
         return shlex.join(self._runtime_command())
@@ -124,6 +110,7 @@ class IntegrationInstaller:
                     report["warnings"].extend(provider_report["warnings"])
                     report["conflicts"].extend(provider_report["conflicts"])
                 self._write_manifest(selected, report)
+                report["warnings"].extend(self._launcher_warnings())
             except Exception:
                 self._restore_paths(snapshot)
                 raise
@@ -172,9 +159,7 @@ class IntegrationInstaller:
             self.scope.root / ".kiro" / "hooks" / "sdlc-manager-file-save.json"
         )
         self._assert_owned_or_absent(self.state_root / "instructions" / "kiro.md")
-        self._validate_json_mutation(
-            self.scope.root / ".kiro" / "settings" / "mcp.json", self._merge_kiro
-        )
+        self._validate_json_mutation(self._kiro_mcp_config(), self._merge_kiro)
 
     def _preflight_claude_code(self) -> None:
         self._validate_json_mutation(self.scope.root / ".mcp.json", self._merge_claude_mcp)
@@ -193,7 +178,7 @@ class IntegrationInstaller:
         self._assert_owned_or_absent(self.state_root / "instructions" / "opencode.md")
 
     def _preflight_codex(self) -> None:
-        source = self.manager_root / "integrations" / "codex" / "plugin"
+        source = self.integrations_root / "codex" / "plugin"
         target = self.scope.root / ".sdlc-manager" / "providers" / "codex-plugin"
         if not source.is_dir():
             raise IntegrationError(f"asset de proveedor no encontrado: {source}")
@@ -316,7 +301,7 @@ class IntegrationInstaller:
         root = self.scope.root
         if provider == "kiro":
             return [
-                root / ".kiro" / "settings" / "mcp.json",
+                self._kiro_mcp_config(),
                 root / ".kiro" / "hooks" / "sdlc-manager-file-save.json",
             ]
         if provider == "claude-code":
@@ -355,7 +340,9 @@ class IntegrationInstaller:
         self._write_json(path, current, report)
 
     def _install_kiro(self, report: dict[str, Any]) -> None:
-        config = self.scope.root / ".kiro" / "settings" / "mcp.json"
+        # El MCP va siempre a la configuracion global: Kiro Crew no carga
+        # servidores de proyecto y el servidor no depende del proyecto.
+        config = self._kiro_mcp_config()
         hook = self.scope.root / ".kiro" / "hooks" / "sdlc-manager-file-save.json"
         instruction = self.state_root / "instructions" / "kiro.md"
         self._assert_owned_or_absent(hook)
@@ -370,6 +357,7 @@ class IntegrationInstaller:
             report,
         )
         self._write_owned(instruction, self._instructions(), report)
+        report["warnings"].extend(self._kiro_warnings())
 
     def _install_claude_code(self, report: dict[str, Any]) -> None:
         mcp = self.scope.root / ".mcp.json"
@@ -405,14 +393,17 @@ class IntegrationInstaller:
 
     def _install_codex(self, report: dict[str, Any]) -> None:
         target = self.scope.root / ".sdlc-manager" / "providers" / "codex-plugin"
+        command = self._runtime_command()
         self._copy_tree(
-            self.manager_root / "integrations" / "codex" / "plugin",
+            self.integrations_root / "codex" / "plugin",
             target,
             report,
             {
                 "__SDLC_MANAGER_ROOT__": self._manager_root_literal(),
                 "__SDLC_MANAGER_COMMAND__": self._runtime_command_shell(),
-                "__SDLC_MANAGER_COMMAND_JSON__": json.dumps(self._runtime_command()),
+                "__SDLC_MANAGER_COMMAND_JSON__": json.dumps(command),
+                '"__SDLC_MANAGER_EXECUTABLE__"': json.dumps(command[0]),
+                '["__SDLC_MANAGER_ARGS__"]': json.dumps(command[1:]),
             },
         )
         self._write_owned(target / ".sdlc-manager.manifest", MANAGED_MARKER + "\n", report)
@@ -429,13 +420,15 @@ class IntegrationInstaller:
         )
 
     def _uninstall_kiro(self, report: dict[str, Any]) -> None:
-        self._remove_json_entry(
-            self.scope.root / ".kiro" / "settings" / "mcp.json",
-            "mcpServers",
-            "sdlc-manager",
-            report,
-            self._kiro_server(),
-        )
+        if self.scope.name == "user":
+            self._remove_json_entry(
+                self._kiro_mcp_config(), "mcpServers", "sdlc-manager", report, self._kiro_server()
+            )
+        else:
+            report["warnings"].append(
+                "la entrada MCP global de Kiro se conserva porque la comparten todos los "
+                "proyectos; para retirarla usa --scope user"
+            )
         self._remove_owned(
             self.scope.root / ".kiro" / "hooks" / "sdlc-manager-file-save.json", report
         )
@@ -663,16 +656,18 @@ class IntegrationInstaller:
             entries = hooks.setdefault(event_name, [])
             if not isinstance(entries, list):
                 raise IntegrationError(f"hooks.{event_name} no es una lista")
-            if any(
-                marker in json.dumps(item, sort_keys=True)
-                or legacy_marker in json.dumps(item, sort_keys=True)
-                for item in entries
-            ):
-                continue
             command = (
                 f"{self._runtime_command_shell()} hook claude-code "
                 f"--format claude --event {event_name}"
             )
+            owned = [item for item in entries if marker in json.dumps(item, sort_keys=True)]
+            if owned:
+                # Otra version o el modo desarrollo: se actualiza el lanzador del hook.
+                for item in owned:
+                    self._refresh_hook_command(item, marker, command)
+                continue
+            if any(legacy_marker in json.dumps(item, sort_keys=True) for item in entries):
+                continue
             entries.append(
                 {
                     "hooks": [
@@ -686,11 +681,63 @@ class IntegrationInstaller:
             )
 
     @staticmethod
+    def _refresh_hook_command(item: Any, marker: str, command: str) -> None:
+        hooks = item.get("hooks") if isinstance(item, dict) else None
+        for hook in hooks if isinstance(hooks, list) else []:
+            if isinstance(hook, dict) and hook.get("statusMessage") == marker:
+                hook["command"] = command
+
+    @staticmethod
     def _set_owned_mapping(target: dict[str, Any], key: str, value: dict[str, Any]) -> None:
         existing = target.get(key)
-        if existing is not None and existing != value:
+        if existing is None or existing == value:
+            target[key] = value
+            return
+        if not is_managed_launcher(existing):
             raise IntegrationError(f"la entrada {key} ya existe con otra configuracion")
-        target[key] = value
+        # Entrada de otra version de SDLC Manager: se actualiza el lanzador y se
+        # conservan las claves que agrego el usuario o el cliente (autoApprove, env).
+        merged = {**existing, **value}
+        if "disabled" in existing:
+            # Respeta una entrada que el usuario desactivo en el cliente.
+            merged["disabled"] = existing["disabled"]
+        target[key] = merged
+
+    def _kiro_mcp_config(self) -> Path:
+        return self.home / ".kiro" / "settings" / "mcp.json"
+
+    def _kiro_warnings(self) -> list[str]:
+        warnings: list[str] = []
+        legacy = self.project_root / ".kiro" / "settings" / "mcp.json"
+        if legacy != self._kiro_mcp_config() and self._has_json_entry(legacy, "sdlc-manager"):
+            warnings.append(
+                f"{legacy} define sdlc-manager a nivel de proyecto; Kiro la prioriza sobre la "
+                "global y Kiro Crew no la carga: retirala"
+            )
+        crew = self.home / ".kiro" / "crew" / "mcp.json"
+        if self._has_json_entry(crew, "sdlc-manager"):
+            warnings.append(
+                f"Kiro Crew guarda su propia copia de sdlc-manager en {crew}; actualizala o "
+                "eliminala desde Customize > MCP Servers para usar la configuracion global"
+            )
+        return warnings
+
+    def _launcher_warnings(self) -> list[str]:
+        if Path(self._runtime_command()[0]).is_absolute():
+            return []
+        return [
+            "no se encontro uv ni uvx en el PATH; la configuracion usa el comando sin ruta "
+            "y las aplicaciones de escritorio pueden no encontrarlo"
+        ]
+
+    @staticmethod
+    def _has_json_entry(path: Path, key: str) -> bool:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        servers = data.get("mcpServers") if isinstance(data, dict) else None
+        return isinstance(servers, dict) and key in servers
 
     def _kiro_server(self) -> dict[str, Any]:
         command = self._runtime_command()
@@ -835,7 +882,7 @@ class IntegrationInstaller:
         entries = data.get(parent)
         if not isinstance(entries, dict) or key not in entries:
             return
-        if entries[key] != expected:
+        if entries[key] != expected and not is_managed_launcher(entries[key]):
             raise IntegrationError(f"no se retira una entrada ajena: {path}:{key}")
         del entries[key]
         self._write_json(path, data, report)
@@ -1025,21 +1072,14 @@ class IntegrationInstaller:
 
     @staticmethod
     def _asset(relative: str, replacements: dict[str, str] | None = None) -> str:
-        current = Path(__file__).resolve()
-        root = next(
-            (
-                parent
-                for parent in current.parents
-                if (parent / "integrations").is_dir() and (parent / "knowledge").is_dir()
-            ),
-            None,
-        )
-        if root is None:
-            raise IntegrationError("no se encontraron los assets de la integracion")
-        content = (root / relative).read_text(encoding="utf-8")
+        path = integrations_root().parent / relative
+        if not path.is_file():
+            raise IntegrationError(f"no se encontro el asset de la integracion: {relative}")
+        content = path.read_text(encoding="utf-8")
         for old, new in (replacements or {}).items():
             content = content.replace(old, new)
         return content
 
     def _manager_root_literal(self) -> str:
-        return str(self.manager_root).replace("\\", "\\\\").replace('"', '\\"')
+        # Raiz que contiene el paquete `integrations` (clon o site-packages).
+        return str(self.integrations_root.parent).replace("\\", "\\\\").replace('"', '\\"')

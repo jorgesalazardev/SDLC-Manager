@@ -1,0 +1,15 @@
+specId: SPEC-017
+name: uvx-distribution
+version: 0.1.0
+status: implementation-in-progress
+owner: project-owner
+createdAt: "2026-12-16"
+updatedAt: "2026-12-16"
+documents:
+  - requirements.md
+  - design.md
+  - tasks.md
+dependencies:
+  - SPEC-006
+  - SPEC-010
+  - SPEC-016

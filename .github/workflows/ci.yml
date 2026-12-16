@@ -50,6 +50,9 @@ jobs:
           path: coverage.xml
           retention-days: 7
       - name: Migraciones desde 0001
+        env:
+          # SPEC-017: sin esta variable la base iria al directorio de datos del usuario.
+          SDLC_MANAGER_DATABASE_URL: sqlite:///./data/sdlc_manager.db
         run: |
           mkdir -p data
           rm -f data/sdlc_manager.db

@@ -33,9 +33,10 @@ sdlc-manager = "sdlc_manager.__main__:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/sdlc_manager", "integrations"]
 
+# Datos dentro del paquete para que uvx/pip funcionen sin clonar (SPEC-017).
 [tool.hatch.build.targets.wheel.force-include]
-"knowledge" = "knowledge"
-"migrations" = "migrations"
+"knowledge" = "sdlc_manager/_resources/knowledge"
+"migrations" = "sdlc_manager/_resources/migrations"
 
 [tool.uv]
 default-groups = ["dev"]

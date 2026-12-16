@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "sdlc-manager": {
+      "command": "/ruta/absoluta/a/uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/jorgesalazardev/SDLC-Manager@v0.1.0",
+        "sdlc-manager"
+      ],
+      "disabled": false
+    }
+  }
+}

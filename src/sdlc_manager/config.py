@@ -3,8 +3,12 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from .resources import resource_root, user_data_dir
+
+DATABASE_FILE_NAME = "sdlc_manager.db"
 
 
 class Settings(BaseSettings):
@@ -16,21 +20,29 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    database_url: str = "sqlite:///./data/sdlc_manager.db"
+    # Vacio significa "SQLite en el directorio de datos del usuario" (ver data_dir).
+    database_url: str = ""
+    # Sin valor se usa el directorio de datos del usuario de la plataforma.
+    data_dir: Path | None = None
     policy_paths: list[str] = Field(default_factory=lambda: ["knowledge/rules"])
     workflow_template_path: str = "knowledge/sdlc/default.yaml"
     log_level: str = "WARNING"
     auto_migrate: bool = True
     project_root: Path = Field(default_factory=lambda: Path.cwd())
 
+    @model_validator(mode="after")
+    def _default_database_url(self) -> Settings:
+        if not self.database_url:
+            # Un valor vacio no cuenta; uno relativo se fija a ruta absoluta al arrancar.
+            configured = self.data_dir if self.data_dir and str(self.data_dir) != "." else None
+            directory = (configured or user_data_dir()).expanduser().resolve()
+            self.database_url = f"sqlite:///{(directory / DATABASE_FILE_NAME).as_posix()}"
+        return self
+
     @property
     def resource_root(self) -> Path:
         """Devuelve la raiz instalada que contiene migraciones y conocimiento."""
-        current = Path(__file__).resolve()
-        for parent in current.parents:
-            if (parent / "knowledge").is_dir() and (parent / "migrations").is_dir():
-                return parent
-        raise RuntimeError("no se encontraron los recursos de SDLC Manager")
+        return resource_root()
 
     def resolved_policy_paths(self) -> list[Path]:
         return [self.resolve_path(item) for item in self.policy_paths]

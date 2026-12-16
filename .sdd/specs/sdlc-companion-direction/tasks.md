@@ -2,7 +2,7 @@
 
 ## Overview
 
-La épica coordina SPEC-012 a SPEC-016. Sus tareas son de planificación; el código vive en las specs hijas.
+La épica coordina SPEC-012 a SPEC-017. Sus tareas son de planificación; el código vive en las specs hijas.
 
 ## Tasks
 
@@ -22,10 +22,16 @@ La épica coordina SPEC-012 a SPEC-016. Sus tareas son de planificación; el có
   - _Capa: Aplicación / Infraestructura / MCP_
   - _Depende de: 2_
 
+- [ ] 2c. Ejecutar SPEC-017 (distribución con `uvx`)
+  - Orden aprobado por Jorge el 2026-12-14: después de SPEC-016 y antes de SPEC-013.
+  - _Requerimiento: Requirement 5_
+  - _Capa: Infraestructura / Integración / Docs_
+  - _Depende de: 2b_
+
 - [ ] 3. Ejecutar SPEC-013 (catálogo) y SPEC-014 (`get_task_context`)
   - _Requerimiento: Requirement 1, Requirement 2, Requirement 4_
   - _Capa: Dominio / Aplicación / MCP_
-  - _Depende de: 2b_
+  - _Depende de: 2c_
 
 - [ ] 4. Ejecutar SPEC-015 para Kiro y validarlo en el trabajo
   - Usarlo en el día a día al menos una semana antes de continuar.

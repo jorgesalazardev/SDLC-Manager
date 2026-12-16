@@ -20,7 +20,7 @@ flowchart LR
     M --> C[ApplicationContainer]
     C --> EP[SDLCEventProcessor]
     EP --> S[SdlcService y engines]
-    EP --> DB[(SQLite /app/data o ./data)]
+    EP --> DB[(SQLite: /app/data en Docker o directorio de datos del usuario)]
     CLI --> O[JSON stdout]
     CLI --> E[Logs stderr]
     MCP[MCP stdio] --> C

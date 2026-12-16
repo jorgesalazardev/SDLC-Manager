@@ -4,8 +4,8 @@
   "mcpServers": {
     "sdlc-manager": {
       "type": "stdio",
-      "command": "uv",
-      "args": ["--directory", "__SDLC_MANAGER_ROOT__", "run", "--frozen", "sdlc-manager"]
+      "command": "__SDLC_MANAGER_EXECUTABLE__",
+      "args": ["__SDLC_MANAGER_ARGS__"]
     }
   }
 }

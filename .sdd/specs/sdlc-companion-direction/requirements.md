@@ -10,6 +10,7 @@ La épica no implementa funcionalidad. Fija el modelo, el orden de entrega y los
 |---|---|---|
 | SPEC-012 | `mcp-foundation-fixes` | Prerrequisitos: evento canónico, errores estructurados, transporte `stdio` |
 | SPEC-016 | `core-robustness` | Robustez del núcleo: errores visibles en el procesador, transacción por caso de uso, transporte `stdio` oficial |
+| SPEC-017 | `uvx-distribution` | Distribución con `uvx` sin clonar, datos en el directorio del usuario e instalador portable (añadida el 2026-12-14) |
 | SPEC-013 | `catalog-profile-steerings-skills` | Catálogo por ámbito: perfil, steerings, skills; recursos y prompts MCP |
 | SPEC-014 | `task-context` | Herramienta `get_task_context` y CLI `context` |
 | SPEC-015 | `native-export` | Exportación nativa por cliente y validación de punta a punta |
