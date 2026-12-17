@@ -431,7 +431,7 @@ async def test_mcp_stdio_argument_validation_errors_are_structured_json(tmp_path
     """
     async with Client(_stdio_parameters(tmp_path, "stdio-validation.db")) as client:
         tools = (await client.list_tools()).tools
-        assert len(tools) == 21
+        assert len(tools) == 22
         sprint_tool = next(tool for tool in tools if tool.name == "create_sprint")
         sprint_input = resolve_json_schema(
             sprint_tool.input_schema["properties"]["input"], sprint_tool.input_schema

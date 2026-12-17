@@ -28,6 +28,7 @@ from ..application.schemas import (
     StartSprintInput,
     VerifyEvidenceInput,
 )
+from ..application.task_context_schemas import TaskContextInput
 from ..config import Settings, get_settings
 from ..domain.enums import KnowledgeScope, ReviewStatus
 from ..infrastructure.container import ApplicationContainer, build_container
@@ -251,6 +252,13 @@ def _register_tools(server: MCPServer, container: ApplicationContainer) -> None:
                 _practice_to_dict(item) for item in service.get_applicable_practices(context)
             ]
         }
+
+    @server.tool()
+    @tool_errors
+    async def get_task_context(input: TaskContextInput) -> dict[str, Any]:
+        """Devuelve en una sola llamada el perfil, steerings, reglas, practicas,
+        experiencias, skills y gates que aplican a una tarea. Solo lectura."""
+        return container.task_context.compose(input).model_dump(mode="json")
 
     @server.tool()
     @tool_errors

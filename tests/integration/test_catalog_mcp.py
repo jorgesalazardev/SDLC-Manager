@@ -153,7 +153,7 @@ async def test_without_catalog_the_index_is_empty(tmp_path: Path) -> None:
         }
         assert (await client.list_prompts()).prompts == []
         tools = (await client.list_tools()).tools
-        assert len(tools) == 21
+        assert len(tools) == 22
 
 
 def test_mixed_realms_prevent_server_start(tmp_path: Path, make_catalog) -> None:

@@ -90,7 +90,7 @@ def test_wheel_runs_with_uvx_from_empty_directory(tmp_path: Path) -> None:
         process.stdin.close()
         process.wait(timeout=60)
 
-    assert len(responses[2]["result"]["tools"]) == 21
+    assert len(responses[2]["result"]["tools"]) == 22
     assert responses[3]["result"].get("isError") is not True
     assert (home / ".local/share/sdlc-manager/sdlc_manager.db").is_file()
     assert list(workdir.iterdir()) == []

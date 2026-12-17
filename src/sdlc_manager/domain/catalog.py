@@ -31,6 +31,10 @@ STATUS_METADATA_KEY = "status"
 # Identidad de almacenamiento de una ejecucion sin catalogo (D-42): nunca es personal.
 NO_CATALOG_IDENTITY: Final = "sin-catalogo"
 FILE_MATCH_PATTERN = "fileMatchPattern"
+# Piezas del catalogo; nombran el origen de cada elemento (Catalog.origin).
+PROFILE_PIECE: Final = "profile"
+STEERING_PIECE: Final = "steering"
+SKILL_PIECE: Final = "skill"
 AFTER: Final = "after"
 
 
@@ -240,11 +244,13 @@ class Catalog:
     profiles: Mapping[str, StackProfile] = field(default_factory=dict)
     steerings: Mapping[str, Steering] = field(default_factory=dict)
     skills: Mapping[str, Skill] = field(default_factory=dict)
+    # Catalogo de origen de cada elemento: "<pieza>:<id>" -> id del catalog.yaml.
+    origins: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Copia y envuelve: quien construyo el catalogo no puede alterarlo despues.
         object.__setattr__(self, "catalog_ids", tuple(self.catalog_ids))
-        for name in ("profiles", "steerings", "skills"):
+        for name in ("profiles", "steerings", "skills", "origins"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
 
     def approved_profiles(self) -> list[StackProfile]:
@@ -263,3 +269,11 @@ class Catalog:
     def approved_steering(self, steering_id: str) -> Steering | None:
         steering = self.steerings.get(steering_id)
         return steering if steering and steering.status is ItemStatus.APPROVED else None
+
+    def origin(self, piece: str, key: str) -> str | None:
+        """Id del catalogo que declara el elemento (piece: profile, steering o skill)."""
+        return self.origins.get(origin_key(piece, key))
+
+
+def origin_key(piece: str, key: str) -> str:
+    return f"{piece}:{key}"

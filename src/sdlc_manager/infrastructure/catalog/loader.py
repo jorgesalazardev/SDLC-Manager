@@ -22,12 +22,16 @@ from pydantic_core import ErrorDetails
 
 from ...domain.catalog import (
     FILE_MATCH_PATTERN,
+    PROFILE_PIECE,
+    SKILL_PIECE,
+    STEERING_PIECE,
     Catalog,
     CatalogManifest,
     Realm,
     Skill,
     StackProfile,
     Steering,
+    origin_key,
 )
 from ...domain.errors import ErrorCode, SdlcError
 from ...engines.steering_selector import GlobPatternError, validate_glob
@@ -348,19 +352,29 @@ def _check_unique_keys(node: yaml.Node, path: str, visited: set[int]) -> None:
         for index, item in enumerate(node.value):
             _check_unique_keys(item, f"{path}[{index}]", visited)
     elif isinstance(node, yaml.MappingNode):
-        seen: set[tuple[str, str]] = set()
-        for key_node, value_node in node.value:
-            child = path
-            # Las claves de combinacion (<<) tambien deben ser unicas en el mapa.
-            if isinstance(key_node, yaml.ScalarNode):
-                is_merge = key_node.tag == _MERGE_TAG
-                child = path if is_merge else f"{path}.{key_node.value}" if path else key_node.value
-                if is_merge:
-                    child = f"{child}.<<" if child else "<<"
-                if (key_node.tag, key_node.value) in seen:
-                    raise _FileProblem("DUPLICATE_KEY", child, "clave repetida")
-                seen.add((key_node.tag, key_node.value))
-            _check_unique_keys(value_node, child, visited)
+        _check_mapping_keys(node, path, visited)
+
+
+def _check_mapping_keys(node: yaml.MappingNode, path: str, visited: set[int]) -> None:
+    seen: set[tuple[str, str]] = set()
+    for key_node, value_node in node.value:
+        child = path
+        # Las claves de combinacion (<<) tambien deben ser unicas en el mapa.
+        if isinstance(key_node, yaml.ScalarNode):
+            child = _child_path(path, key_node)
+            identity = (key_node.tag, key_node.value)
+            if identity in seen:
+                raise _FileProblem("DUPLICATE_KEY", child, "clave repetida")
+            seen.add(identity)
+        _check_unique_keys(value_node, child, visited)
+
+
+def _child_path(path: str, key_node: yaml.ScalarNode) -> str:
+    """Ruta legible de una clave: a.b para claves normales y a.<< para combinaciones."""
+    name = "<<" if key_node.tag == _MERGE_TAG else str(key_node.value)
+    if not path:
+        return name
+    return f"{path}.{name}"
 
 
 def _yaml_mapping(text: str) -> dict[str, Any]:
@@ -424,7 +438,21 @@ def _merge(contents: list[_RootContent]) -> Catalog:
         profiles=profiles,
         steerings=steerings,
         skills=skills,
+        origins=_origins(contents),
     )
+
+
+def _origins(contents: list[_RootContent]) -> dict[str, str]:
+    # Solo se llama sin duplicados: cada elemento tiene un unico catalogo de origen.
+    origins: dict[str, str] = {}
+    for content in contents:
+        for piece, items in (
+            (PROFILE_PIECE, content.profiles),
+            (STEERING_PIECE, content.steerings),
+            (SKILL_PIECE, content.skills),
+        ):
+            origins.update({origin_key(piece, key): content.manifest.id for key in items})
+    return origins
 
 
 def _add_unique[ItemT: BaseModel](

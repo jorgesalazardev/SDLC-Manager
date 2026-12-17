@@ -9,16 +9,23 @@ from enum import IntEnum
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO, cast
 
+from pydantic import ValidationError
+
 from .application.event_schemas import EventProcessingResult
+from .application.services.task_context_hook import HOOK_BUDGET, render_hook
+from .application.task_context_schemas import DEFAULT_MAX_CHARS, TaskContextInput
 from .config import get_settings
 from .domain.enums import EvaluationResult, EventProcessingStatus
-from .domain.errors import SdlcError
+from .domain.errors import ErrorCode, SdlcError
 from .infrastructure.catalog.binding import bind_profile
 from .infrastructure.catalog.loader import CatalogLoader, CatalogLoadError
 from .infrastructure.container import build_container
 from .infrastructure.integrations.installer import IntegrationError, IntegrationInstaller
+from .mcp.errors import error_json, validation_error_message
 
 MAX_STDIN_BYTES = 1024 * 1024
+HOOK_FORMAT = "hook"
+APPEND = "append"
 
 
 class CliExitCode(IntEnum):
@@ -47,6 +54,8 @@ def run_cli(
         return _run_hook(args)
     if args.command == "catalog":
         return _run_catalog(args, stdout, stderr)
+    if args.command == "context":
+        return _run_context(args, stdout, stderr)
     if not args.stdin:
         return _write_result(
             _result(
@@ -165,6 +174,67 @@ def _run_catalog(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> in
     return _write_integration_result(result, stdout, int(CliExitCode.INFO))
 
 
+def _run_context(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    """sdlc-manager context: el mismo compositor y los mismos errores que la herramienta."""
+    hook_format = args.format == HOOK_FORMAT
+    default_budget = HOOK_BUDGET if hook_format else DEFAULT_MAX_CHARS
+    try:
+        request = TaskContextInput.model_validate(
+            {
+                "project_id": args.project_id,
+                "phase": args.phase,
+                "files": list(args.file),
+                "event": args.event,
+                "task": args.task,
+                "include_manual": list(args.include_manual),
+                "max_chars": args.max_chars or default_budget,
+            }
+        )
+    except ValidationError as error:
+        return _context_error(
+            ErrorCode.INVALID_ARGUMENT,
+            validation_error_message(error),
+            stdout,
+            CliExitCode.REJECTED,
+        )
+    project_root = Path(args.project_root).expanduser().resolve()
+    # La raiz del proyecto viene del CLI (D-43); project: se resuelve contra ella (D-40).
+    settings = get_settings().model_copy(update={"project_root": project_root})
+    try:
+        container = build_container(
+            settings, initialize_schema=False, migrate=settings.auto_migrate
+        )
+        context = container.task_context.compose(request)
+    except SdlcError as error:
+        stderr.write(f"sdlc-manager: contexto rechazado: {error.message}\n")
+        code = CliExitCode.ERROR_RETRYABLE if error.retryable else CliExitCode.REJECTED
+        return _context_error(error.code, error.message, stdout, code, error.retryable)
+    except Exception:
+        stderr.write("sdlc-manager: no fue posible componer el contexto\n")
+        return _context_error(
+            ErrorCode.INTERNAL_ERROR,
+            "No fue posible componer el contexto",
+            stdout,
+            CliExitCode.ERROR_FATAL,
+        )
+    if hook_format:
+        stdout.write(render_hook(context, request.max_chars))
+    else:
+        payload = context.model_dump(mode="json")
+        stdout.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+    stdout.flush()
+    return int(CliExitCode.INFO)
+
+
+def _context_error(
+    code: ErrorCode, message: str, stdout: TextIO, exit_code: CliExitCode, retryable: bool = False
+) -> int:
+    # Mismo JSON que D-10 para cualquier formato: un hook no recibe una traza.
+    stdout.write(error_json(code, message, retryable) + "\n")
+    stdout.flush()
+    return int(exit_code)
+
+
 def _catalog_result(status: str, **fields: object) -> dict[str, object]:
     return {"status": status, **fields}
 
@@ -215,6 +285,7 @@ def _build_parser() -> argparse.ArgumentParser:
         command.add_argument("--project-id")
         command.add_argument("--project-root")
     _add_catalog_parser(commands)
+    _add_context_parser(commands)
     init = commands.add_parser(
         "init", help="Instala la integracion automatica de un proveedor en el proyecto"
     )
@@ -244,10 +315,27 @@ def _add_catalog_parser(commands: Any) -> None:
     for command in (validate, bind):
         command.add_argument(
             "--catalog-path",
-            action="append",
+            action=APPEND,
             default=[],
             help="Raiz del catalogo; reemplaza SDLC_MANAGER_CATALOG_PATHS (repetible)",
         )
+
+
+def _add_context_parser(commands: Any) -> None:
+    context = commands.add_parser(
+        "context", help="Contexto de una tarea: perfil, steerings, reglas, skills y gates"
+    )
+    context.add_argument("--project-root", default=".")
+    context.add_argument("--project-id", help="Por defecto, el de .sdlc-manager/config.json")
+    context.add_argument("--phase", required=True, help="Etapa del workflow o evento del SDLC")
+    context.add_argument("--file", action=APPEND, default=[], help="Ruta relativa (repetible)")
+    context.add_argument("--event")
+    context.add_argument("--task", help="Descripcion breve de la tarea")
+    context.add_argument(
+        "--include-manual", action=APPEND, default=[], help="Steering o skill por id"
+    )
+    context.add_argument("--max-chars", type=int, help="Por defecto 6000 en json y 2400 en hook")
+    context.add_argument("--format", choices=("json", HOOK_FORMAT), default="json")
 
 
 def _run_hook(args: argparse.Namespace) -> int:

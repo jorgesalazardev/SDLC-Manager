@@ -4,12 +4,14 @@ from dataclasses import dataclass
 
 from ..application.services.event_processor import SdlcEventProcessor
 from ..application.services.sdlc_service import SdlcService
+from ..application.services.task_context import TaskContextComposer
 from ..application.services.workflow_service import WorkflowService
 from ..config import Settings
 from ..domain.catalog import Catalog, storage_identity
 from ..engines.policy_engine import PolicyEngine
 from ..engines.practice_engine import PracticeEngine
 from ..engines.workflow_engine import WorkflowEngine
+from .catalog.binding import ProjectBinding
 from .catalog.loader import CatalogLoader
 from .database.db import (
     SqlAlchemyUnitOfWork,
@@ -44,6 +46,7 @@ class ApplicationContainer:
     workflow_engine: WorkflowEngine
     event_processor: SdlcEventProcessor
     catalog: Catalog
+    task_context: TaskContextComposer
 
 
 def build_container(
@@ -94,10 +97,11 @@ def build_container(
     )
     # Se inyecta aparte para mantener el constructor en el limite de parametros (S107).
     service.unit_of_work = unit_of_work
+    workflow_service = WorkflowService(workflow_repository, projects, unit_of_work)
     return ApplicationContainer(
         service=service,
         policy_engine=policy_engine,
-        workflow_service=WorkflowService(workflow_repository, projects, unit_of_work),
+        workflow_service=workflow_service,
         workflow_engine=workflow_engine,
         event_processor=SdlcEventProcessor(
             service,
@@ -107,4 +111,8 @@ def build_container(
             unit_of_work,
         ),
         catalog=catalog,
+        # SPEC-014: la vinculacion se lee solo del proyecto de la instancia (D-43).
+        task_context=TaskContextComposer(
+            service, workflow_service, catalog, ProjectBinding(settings.project_root)
+        ),
     )

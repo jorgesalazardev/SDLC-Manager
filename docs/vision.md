@@ -119,9 +119,9 @@ Pendiente de verificar:
 | D-14 | Skills que referencian steerings por id | Pendiente | Recomendado no en el MVP. |
 | D-15 | `$ARGUMENTS` en el cuerpo de skills | Pendiente | No usarlo en el MVP. |
 | D-16 | Skills iniciales | Pendiente | Los define el mantenedor. |
-| D-17 | `project_id` obligatorio u opcional | Pendiente | Recomendado opcional. |
-| D-18 | Fases válidas | Pendiente | Etapas del workflow más eventos de `SdlcEventType`. |
-| D-19 | Presupuesto de contexto por cliente | Pendiente | Ajustar tras la validación. |
+| D-17 | `project_id` obligatorio u opcional | Pendiente (recomendación implementada en SPEC-014) | Opcional: sin valor, `get_task_context` y `context` usan el `project_id` de `.sdlc-manager/config.json` del proyecto de la instancia; sin él, `INVALID_ARGUMENT`. Falta confirmarlo. |
+| D-18 | Fases válidas | Pendiente (recomendación implementada en SPEC-014) | Códigos de etapa del workflow del proyecto más valores de `SdlcEventType`; otra fase: `INVALID_ARGUMENT` con la lista válida. Si la fase es un evento, no hay gates. Falta confirmarlo. |
+| D-19 | Presupuesto de contexto por cliente | Pendiente (valores iniciales implementados en SPEC-014) | 6.000 caracteres para la herramienta MCP y 2.400 para `--format hook` (Kiro CLI V3 guarda en archivo más de 3.000); `max_chars` entre 500 y 20.000. Ajustar tras validar en Kiro Crew y Codex (SPEC-015). |
 | D-20 | Tomar el control de `tech.md` de Kiro | Pendiente | Recomendado no. |
 | D-21 | Referencias `#[[file:...]]` en steerings | Pendiente | Pasarlas tal cual solo a Kiro. |
 | D-22 | `PreToolUse` para `BLOCK` | Pendiente | Fuera del MVP. |
@@ -146,3 +146,16 @@ Pendiente de verificar:
 | D-41 | Carga del catálogo en dos fases | **Aceptada** (Jorge, 2026-12-16) | SPEC-013: fase 1 lee solo los `catalog.yaml` de todas las raíces y valida el ámbito (mezcla: `CATALOG_REALM_MIXED` aunque haya contenido inválido); fase 2 abre perfiles, steerings y skills. Ningún contenido se abre antes de validar todos los manifiestos. |
 | D-42 | Identidad de una ejecución sin catálogo | **Aceptada** (Jorge, 2026-12-16) | SPEC-013: sin catálogo la identidad es `sin-catalogo`; nunca se asume `personal`. Conserva la ruta predeterminada de siempre (`<datos>/sdlc_manager.db`), así que una base antigua sin marca en esa ruta la adopta `sin-catalogo`. |
 | D-43 | Catálogo y ámbito fuera del `.env` del proyecto | **Aceptada** (Jorge, 2026-12-16) | SPEC-013: `SDLC_MANAGER_CATALOG_PATHS`, `SDLC_MANAGER_DATA_DIR`, `SDLC_MANAGER_DATABASE_URL` y `SDLC_MANAGER_PROJECT_ROOT` se leen solo del entorno del proceso o de los argumentos del CLI. El `.env` del proyecto los ignora, salvo que `SDLC_MANAGER_DOTENV_CATALOG=1` esté en el entorno del proceso; si esa variable viene en el propio `.env`, no cuenta. Así el catálogo efectivo no depende del directorio desde el que arranca el proceso. |
+| D-44 | Coincidencia `auto` por términos en el contexto de tarea | Pendiente (propuesta implementada) | SPEC-014: además de pedirlo por id o `name` (D-34), un steering `auto` se incluye si alguna palabra de `phase` o `task` coincide con su `name`, `description` o `tags`: minúsculas, sin acentos, 3 o más caracteres y sin palabras vacías comunes en español e inglés. Sin términos, el selector de SPEC-013 no cambia. |
+| D-45 | Skills en el contexto de tarea | Pendiente (propuesta implementada) | SPEC-014: solo skills `approved`, pedidos por nombre en `include_manual` o con términos comunes con la tarea (misma regla que D-44). Se entrega el cuerpo como `prompt`, sin interpolar; `version` sale de `metadata.version`. |
+| D-46 | Prioridades complementarias y medida del presupuesto | Pendiente (propuesta implementada) | SPEC-014: las reglas que no bloquean van con las prácticas; los steerings pedidos en `include_manual` van con `fileMatch`. `max_chars` mide el JSON compacto. Las reglas `BLOCK` y los gates nunca se omiten: si solos superan el presupuesto, advertencia `BUDGET_EXCEEDED`. |
+| D-47 | Perfil del contexto y proyecto vinculado | Pendiente (propuesta implementada) | SPEC-014: el perfil sale de la vinculación del proyecto de la instancia solo si es del mismo ámbito y su `project_id` coincide con el pedido; si no, advertencia `PROFILE_PROJECT_MISMATCH` (otro proyecto), `PROFILE_PROJECT_UNVERIFIED` (la configuración no declara `project_id`), `INVALID_ARGUMENT` (`project_id` no UUID) o `PROFILE_NOT_BOUND`. La herramienta MCP no acepta una raíz de proyecto (D-43). |
+| D-48 | Experiencias en el contexto de tarea | Pendiente (propuesta implementada) | SPEC-014: hasta 5 experiencias aprobadas del componente inferido de los archivos (`infer_component`), las más recientes primero; sin componente, ninguna. Prácticas solo globales y del proyecto (sin actor ni organización, D-08). |
+
+### 7.1 Estado de SPEC-014 (contexto de tarea, 2026-12-16)
+
+**Requisitos confirmados:** una sola llamada que reutiliza los motores y el selector de SPEC-013, de solo lectura (Requirement 1); determinismo, aislamiento por proyecto y ámbito, y fallos como advertencia o error explícito (Requirement 2). Se aplican las decisiones aceptadas D-10, D-33 y D-39 a D-43.
+
+**Propuestas implementadas, pendientes de confirmación:** contrato de entrada y salida (Requirement 3), selección y presupuesto (Requirement 4) y CLI `sdlc-manager context` (Requirement 5), con D-44 a D-48.
+
+**Decisiones pendientes:** D-17, D-18 y D-19 (implementadas con la opción recomendada) y D-44 a D-48. D-19 y D-44 se ajustarán tras validar en Kiro Crew y Codex (SPEC-015).

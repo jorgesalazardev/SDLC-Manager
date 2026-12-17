@@ -248,8 +248,9 @@ def test_downgrade_keeps_the_realm_stamp(tmp_path: Path) -> None:
     command.downgrade(config, "0004_event_processor")
     assert "TAMBITOALMACEN" in tables(database)
     command.upgrade(config, HEAD)
+    engine = engine_for(database)
     with pytest.raises(StorageRealmMismatchError):
-        claim_storage_realm(engine_for(database), PERSONAL)
+        claim_storage_realm(engine, PERSONAL)
     assert stored(database) == [NO_CATALOG_IDENTITY]
 
 

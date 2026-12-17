@@ -15,6 +15,7 @@ STATE_DIR = ".sdlc-manager"
 CONFIG_FILE = "config.json"
 BINDING_KEY = "catalog"
 ORGANIZATION_ID_KEY = "organization_id"
+PROJECT_ID_KEY = "project_id"
 
 
 def config_path(project_root: Path) -> Path:
@@ -58,6 +59,25 @@ def bound_profile(project_root: Path, catalog: Catalog) -> StackProfile | None:
         return None
     profile_id = binding.get("profile_id")
     return catalog.approved_profile(profile_id) if isinstance(profile_id, str) else None
+
+
+def bound_project_id(project_root: Path) -> str | None:
+    """project_id de .sdlc-manager/config.json; None si no existe o no lo declara."""
+    value = _read_config(config_path(project_root)).get(PROJECT_ID_KEY)
+    return value if isinstance(value, str) and value else None
+
+
+class ProjectBinding:
+    """Adaptador de ProjectConfigReader sobre la raiz del proyecto de la instancia."""
+
+    def __init__(self, project_root: Path) -> None:
+        self._project_root = project_root
+
+    def project_id(self) -> str | None:
+        return bound_project_id(self._project_root)
+
+    def bound_profile(self, catalog: Catalog) -> StackProfile | None:
+        return bound_profile(self._project_root, catalog)
 
 
 def _binding_realm(binding: dict[str, Any]) -> Realm | None:
