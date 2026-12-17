@@ -170,6 +170,9 @@ Los errores de dominio y los inesperados se devuelven con `isError: true`. El te
 | `CATALOG_REALM_MIXED` | Las raíces del catálogo declaran ámbitos distintos, o se intenta re-vincular un proyecto a otro ámbito. |
 | `CATALOG_NOT_FOUND` | Perfil, steering o prompt inexistente, en borrador o de otro ámbito. |
 | `CATALOG_IO_ERROR` | Solo CLI `catalog`: error del sistema de archivos al vincular; sin rutas ni traza. |
+| `REALM_MISMATCH` | Solo CLI `export`: el destino o el proyecto están vinculados a otro ámbito (SPEC-015). |
+| `EXPORT_CONFLICT` | Solo CLI `export`: archivo ajeno, editado a mano, con marcadores rotos o por encima del límite; no se escribe nada. |
+| `UNSAFE_PATH` | Solo CLI `export`: la ruta saldría del destino o atraviesa un enlace simbólico. |
 | `INTERNAL_ERROR` | Error inesperado; la traza solo se registra en `stderr`. |
 
 El esquema publicado de `process_sdlc_event` enumera solo los nombres canónicos; el alias `file_change` se acepta al validar la entrada aunque no aparezca en ese enum.

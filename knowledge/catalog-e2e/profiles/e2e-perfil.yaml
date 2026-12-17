@@ -1,0 +1,8 @@
+id: e2e-perfil
+name: Perfil de validacion E2E
+version: "1.0.0"
+status: approved
+language: { name: python, version: "3.12" }
+frameworks: [ninguno]
+testing: [pytest]
+preferences: [Marca del perfil SDLCM-E2E-PERFIL-P5R1.]

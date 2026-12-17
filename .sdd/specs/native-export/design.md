@@ -131,3 +131,17 @@ El informe registra variante y versión de Kiro Crew, y sigue el formato de `.sd
 3. Ningún archivo exportado contiene datos de otro ámbito.
 4. Una degradación nunca se informa como soporte completo.
 5. Ningún estado `VALIDADO EN CLIENTE REAL` sin sesión real y cita del agente.
+
+### Garantías de escritura y validación de la exportación
+
+El instalador existente conserva sus primitivas; esta versión no migra sus archivos ni
+sus marcadores. El exportador conserva fuera del proyecto un recibo local por destino y
+cliente, con la huella del manifiesto. Una discrepancia impide escribir o retirar; no se
+adopta automáticamente un manifiesto anterior sin recibo. Los backups se verifican antes
+del retiro. Una edición ajena observada al reaplicar impide restaurar el original completo.
+Las operaciones de escritura se serializan por destino. Un fallo de E/S recuperable revierte
+los archivos aplicados; una interrupción abrupta requiere inspección, no un reintento ciego.
+
+El primer apply global de Kiro requiere confirmar el ámbito del home. Su vinculación
+sobrevive al retiro. El hook verifica ámbito y catálogos antes de abrir la base de datos.
+El plan previo del CLI va a stderr; stdout conserva un único documento JSON.

@@ -3,17 +3,20 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from enum import IntEnum
 from pathlib import Path
-from typing import Any, BinaryIO, TextIO, cast
+from typing import Any, BinaryIO, Never, TextIO, cast
 
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 from .application.event_schemas import EventProcessingResult
 from .application.services.task_context_hook import HOOK_BUDGET, render_hook
 from .application.task_context_schemas import DEFAULT_MAX_CHARS, TaskContextInput
+from .cli_export import add_export_parser, execute_export
 from .config import get_settings
 from .domain.enums import EvaluationResult, EventProcessingStatus
 from .domain.errors import ErrorCode, SdlcError
@@ -44,7 +47,15 @@ def run_cli(
     stdout: TextIO,
     stderr: TextIO,
 ) -> int:
-    args = _build_parser().parse_args(list(argv))
+    try:
+        args = _build_parser(export_mode=bool(argv and argv[0] == "export")).parse_args(list(argv))
+    except _ExportArgumentError:
+        return _context_error(
+            ErrorCode.INVALID_ARGUMENT,
+            "Argumentos de exportacion invalidos; consulta export --help",
+            stdout,
+            CliExitCode.REJECTED,
+        )
     if args.command == "init":
         args.integration_command = "install"
         return _run_integrations(args, stdout, stderr)
@@ -56,6 +67,8 @@ def run_cli(
         return _run_catalog(args, stdout, stderr)
     if args.command == "context":
         return _run_context(args, stdout, stderr)
+    if args.command == "export":
+        return _run_export(args, stdout, stderr)
     if not args.stdin:
         return _write_result(
             _result(
@@ -198,11 +211,25 @@ def _run_context(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> in
             CliExitCode.REJECTED,
         )
     project_root = Path(args.project_root).expanduser().resolve()
+    expected = None
+    if args.expect_realm:
+        expected = (args.expect_realm, tuple(args.expect_catalog))
+        project_root = next(
+            (
+                parent
+                for parent in (project_root, *project_root.parents)
+                if (parent / ".git").exists() or (parent / ".sdlc-manager").is_dir()
+            ),
+            project_root,
+        )
     # La raiz del proyecto viene del CLI (D-43); project: se resuelve contra ella (D-40).
-    settings = get_settings().model_copy(update={"project_root": project_root})
     try:
+        settings = get_settings().model_copy(update={"project_root": project_root})
         container = build_container(
-            settings, initialize_schema=False, migrate=settings.auto_migrate
+            settings,
+            initialize_schema=False,
+            migrate=settings.auto_migrate,
+            expected_catalog=expected,
         )
         context = container.task_context.compose(request)
     except SdlcError as error:
@@ -226,6 +253,54 @@ def _run_context(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> in
     return int(CliExitCode.INFO)
 
 
+def _run_export(args: argparse.Namespace, stdout: TextIO, stderr: TextIO) -> int:
+    """sdlc-manager export: errores en el JSON de D-10, sin rutas ni trazas."""
+
+    def preview(report: dict[str, Any]) -> None:
+        stderr.write(json.dumps(report, ensure_ascii=False) + "\n")
+        stderr.flush()
+
+    try:
+        result = execute_export(args, os.environ, Path.home(), preview)
+    except SdlcError as error:
+        # Los detalles variables de catalogos o del usuario solo van en un plan validado.
+        message = {
+            ErrorCode.CATALOG_INVALID: "Catalogo o ruta de catalogo no validos",
+            ErrorCode.EXPORT_CONFLICT: "Conflicto: consulta export plan y los recibos",
+            ErrorCode.INVALID_ARGUMENT: "Argumento o vinculacion de exportacion no valido",
+            ErrorCode.REALM_MISMATCH: "Ambito incompatible; verifica --confirm-realm",
+            ErrorCode.UNSAFE_PATH: "Ruta de exportacion no permitida",
+            ErrorCode.CATALOG_NOT_FOUND: "No hay un catalogo disponible",
+        }.get(error.code, "No fue posible realizar la exportacion")
+        stderr.write(f"sdlc-manager: exportacion rechazada: {message}\n")
+        code = CliExitCode.ERROR_RETRYABLE if error.retryable else CliExitCode.REJECTED
+        return _context_error(error.code, message, stdout, code, error.retryable)
+    except (SettingsError, ValidationError, RuntimeError, ValueError):
+        return _context_error(
+            ErrorCode.INVALID_ARGUMENT,
+            "Configuracion de exportacion no valida",
+            stdout,
+            CliExitCode.REJECTED,
+        )
+    except OSError:
+        stderr.write("sdlc-manager: exportacion rechazada: error de sistema de archivos\n")
+        return _context_error(
+            ErrorCode.INTERNAL_ERROR,
+            "Error de sistema de archivos durante la exportacion",
+            stdout,
+            CliExitCode.ERROR_FATAL,
+        )
+    except Exception:
+        stderr.write("sdlc-manager: error interno durante la exportacion\n")
+        return _context_error(
+            ErrorCode.INTERNAL_ERROR,
+            "Error interno durante la exportacion",
+            stdout,
+            CliExitCode.ERROR_FATAL,
+        )
+    return _write_integration_result(result, stdout, int(CliExitCode.INFO))
+
+
 def _context_error(
     code: ErrorCode, message: str, stdout: TextIO, exit_code: CliExitCode, retryable: bool = False
 ) -> int:
@@ -247,8 +322,17 @@ def _write_integration_result(result: dict[str, object], stdout: TextIO, code: i
     return code
 
 
-def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="sdlc-manager")
+class _ExportArgumentError(ValueError):
+    pass
+
+
+class _ExportParser(argparse.ArgumentParser):
+    def error(self, message: str) -> Never:
+        raise _ExportArgumentError()
+
+
+def _build_parser(export_mode: bool = False) -> argparse.ArgumentParser:
+    parser = (_ExportParser if export_mode else argparse.ArgumentParser)(prog="sdlc-manager")
     commands = parser.add_subparsers(dest="command", required=True)
     event = commands.add_parser("event", help="Procesa eventos normalizados del SDLC")
     event_commands = event.add_subparsers(dest="event_command", required=True)
@@ -286,6 +370,7 @@ def _build_parser() -> argparse.ArgumentParser:
         command.add_argument("--project-root")
     _add_catalog_parser(commands)
     _add_context_parser(commands)
+    add_export_parser(commands)
     init = commands.add_parser(
         "init", help="Instala la integracion automatica de un proveedor en el proyecto"
     )
@@ -326,6 +411,8 @@ def _add_context_parser(commands: Any) -> None:
         "context", help="Contexto de una tarea: perfil, steerings, reglas, skills y gates"
     )
     context.add_argument("--project-root", default=".")
+    context.add_argument("--expect-realm", help="Ambito esperado por el hook exportado")
+    context.add_argument("--expect-catalog", action=APPEND, default=[])
     context.add_argument("--project-id", help="Por defecto, el de .sdlc-manager/config.json")
     context.add_argument("--phase", required=True, help="Etapa del workflow o evento del SDLC")
     context.add_argument("--file", action=APPEND, default=[], help="Ruta relativa (repetible)")
