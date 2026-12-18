@@ -8,10 +8,11 @@ from ..application.services.task_context import TaskContextComposer
 from ..application.services.workflow_service import WorkflowService
 from ..config import Settings
 from ..domain.catalog import Catalog, storage_identity
+from ..domain.errors import ErrorCode, SdlcError
 from ..engines.policy_engine import PolicyEngine
 from ..engines.practice_engine import PracticeEngine
 from ..engines.workflow_engine import WorkflowEngine
-from .catalog.binding import ProjectBinding
+from .catalog.binding import ProjectBinding, bound_realm
 from .catalog.loader import CatalogLoader
 from .database.db import (
     SqlAlchemyUnitOfWork,
@@ -50,7 +51,11 @@ class ApplicationContainer:
 
 
 def build_container(
-    settings: Settings, initialize_schema: bool = True, migrate: bool = False
+    settings: Settings,
+    initialize_schema: bool = True,
+    migrate: bool = False,
+    *,
+    expected_catalog: tuple[str, tuple[str, ...]] | None = None,
 ) -> ApplicationContainer:
     """Arma la aplicacion: catalogo, marca de ambito, migraciones y servicios.
 
@@ -59,6 +64,11 @@ def build_container(
     """
     catalog = CatalogLoader(settings.resolved_catalog_paths()).load()
     identity = storage_identity(catalog.realm)
+    if expected_catalog is not None and (
+        expected_catalog != (identity, catalog.catalog_ids)
+        or bound_realm(settings.project_root) not in (None, catalog.realm)
+    ):
+        raise SdlcError(ErrorCode.REALM_MISMATCH, "El hook no corresponde al catalogo del proyecto")
     database_url = settings.database_url_for(catalog.realm)
     engine = create_database_engine(database_url)
     claim_storage_realm(engine, identity)

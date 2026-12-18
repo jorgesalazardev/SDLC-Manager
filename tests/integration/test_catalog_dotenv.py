@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -175,19 +176,33 @@ def test_malformed_dotenv_catalog_does_not_break_subprocess_startups(
     )
     assert cli.returncode == 0
     assert json.loads(cli.stdout)["catalogs"] == ["demo-personal"]
-    # El servidor MCP termina al cerrar stdin; lo que importa es que arranque sin SettingsError.
-    server = subprocess.run(
+    # Se valida el arranque por la base creada. stdin permanece abierto porque el
+    # transporte stdio mantiene el proceso activo hasta cerrar el cliente.
+    server = subprocess.Popen(
         [sys.executable, "-m", "sdlc_manager"],
         cwd=a,
         env=env,
-        input="",
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
-    assert server.returncode == 0
-    assert SETTINGS_ERROR not in server.stderr
+    database = tmp_path / "data" / "personal" / "sdlc_manager.db"
+    deadline = time.monotonic() + 15
+    try:
+        while time.monotonic() < deadline and server.poll() is None and not database.is_file():
+            time.sleep(0.05)
+        assert server.poll() is None, "El servidor termino durante el arranque"
+        assert database.is_file(), "El servidor no completo la inicializacion de la base"
+    finally:
+        if server.poll() is None:
+            server.terminate()
+            try:
+                server.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+        stderr = server.stderr.read() if server.stderr else b""
+    assert SETTINGS_ERROR.encode() not in stderr
 
 
 def test_malformed_dotenv_catalog_fails_with_process_opt_in(projects, tmp_path: Path) -> None:

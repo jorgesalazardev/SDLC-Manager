@@ -169,6 +169,25 @@ sdlc-manager context --project-root . --phase development --file src/app.py --fo
 
 La salida `hook` no supera su presupuesto: 2.400 caracteres por defecto, o `--max-chars`. Contrato completo: [docs/mcp-tools.md](docs/mcp-tools.md#contexto-de-tarea-spec-014).
 
+## Exportación nativa a Kiro, Codex y Claude Code
+
+`sdlc-manager export plan|apply|status|remove <kiro|codex|claude-code>` escribe el
+catálogo aprobado del ámbito activo en los archivos que cada cliente carga solo:
+steerings de Kiro en `~/.kiro` (reglas de ámbito, `--target global`) y en `<repo>/.kiro`
+(perfil y reglas del proyecto), un bloque administrado en `AGENTS.md` o `CLAUDE.md`,
+skills y un hook de contexto. Muestra el plan primero, no sobrescribe archivos ajenos ni
+editados a mano (`EXPORT_CONFLICT`), detecta cambios por huella, rechaza otro ámbito
+(`REALM_MISMATCH`) y `remove` restaura lo ajeno:
+
+```bash
+sdlc-manager export plan kiro --target global --catalog-path builtin:catalog-demo
+sdlc-manager export apply kiro --target global --catalog-path builtin:catalog-demo --confirm-realm personal
+sdlc-manager export apply codex --project-root . --catalog-path builtin:catalog-demo
+```
+
+Mapeo, seguridad y validación en un cliente real: [docs/native-export.md](docs/native-export.md).
+Ningún cliente está validado aún con una sesión real.
+
 ## Modo desarrollo (desde un clon)
 
 Para trabajar en el código de SDLC Manager. Los comandos se ejecutan desde la
@@ -450,6 +469,7 @@ La suite cubre el motor de políticas, persistencia SQLite, aislamiento por proy
 - [Roadmap](docs/roadmap.md)
 - [Spec de arquitectura de conocimiento](.sdd/specs/knowledge-architecture/requirements.md)
 - [Spec de distribución con uvx (SPEC-017)](.sdd/specs/uvx-distribution/requirements.md)
+- [Exportación nativa (SPEC-015)](docs/native-export.md)
 - [AGENTS.md](AGENTS.md)
 
 ## Limitaciones del MVP

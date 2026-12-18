@@ -1,0 +1,6 @@
+# Catalogo ficticio para validar la exportacion nativa en un cliente real (SPEC-015, tarea 4).
+# Cada pieza lleva una marca unica que solo puede venir de SDLC Manager. No contiene
+# contenido de ninguna organizacion. Retiralo con export remove al terminar la prueba.
+id: e2e-validacion
+kind: personal
+version: "1.0.0"

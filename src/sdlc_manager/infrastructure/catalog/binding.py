@@ -61,6 +61,18 @@ def bound_profile(project_root: Path, catalog: Catalog) -> StackProfile | None:
     return catalog.approved_profile(profile_id) if isinstance(profile_id, str) else None
 
 
+def bound_realm(project_root: Path) -> Realm | None:
+    """Ambito al que esta vinculado el proyecto; None sin vinculacion valida (SPEC-015)."""
+    config = _read_config(config_path(project_root))
+    if BINDING_KEY not in config:
+        return None
+    binding = config[BINDING_KEY]
+    realm = _binding_realm(binding) if isinstance(binding, dict) else None
+    if realm is None:
+        raise SdlcError(ErrorCode.INVALID_ARGUMENT, "Vinculacion del catalogo invalida")
+    return realm
+
+
 def bound_project_id(project_root: Path) -> str | None:
     """project_id de .sdlc-manager/config.json; None si no existe o no lo declara."""
     value = _read_config(config_path(project_root)).get(PROJECT_ID_KEY)

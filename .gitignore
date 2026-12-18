@@ -12,3 +12,5 @@ data/
 *.db
 .idea
 
+# Recibos y copias locales de la exportacion nativa
+.sdlc-manager/exports/
