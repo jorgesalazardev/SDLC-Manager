@@ -6,10 +6,10 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "alembic==1.20.1",
-    "mcp==2.3.0",
+    "mcp==2.4.0",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
-    "pyyaml==6.0.4",
+    "pyyaml==6.0.5",
     "sqlalchemy==2.1.10",
 ]
 
@@ -19,11 +19,11 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "pytest==8.3.4",
     "pytest-asyncio==0.25.3",
     "pytest-cov==7.1.0",
-    "ruff==0.17.6",
+    "ruff==0.17.8",
     "types-PyYAML==6.0.12.20250915",
 ]
 
